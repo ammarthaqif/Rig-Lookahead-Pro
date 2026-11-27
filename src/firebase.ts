@@ -6,10 +6,13 @@ import {
   getDocFromServer,
   getFirestore,
   initializeFirestore,
+  setLogLevel,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
 export const app = initializeApp(firebaseConfig);
+
+setLogLevel('silent');
 
 let firestoreDb: Firestore;
 try {
