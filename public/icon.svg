@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="96" fill="#0B111A"/>
+  <rect x="24" y="24" width="464" height="464" rx="80" stroke="#1E293B" stroke-width="4"/>
+  <!-- Derrick mast geometry -->
+  <path d="M256 76L194 388H318L256 76Z" stroke="#F59E0B" stroke-width="18" stroke-linejoin="round"/>
+  <path d="M214 286H298M228 214H284M240 150H272" stroke="#F59E0B" stroke-width="14" stroke-linecap="round"/>
+  <path d="M214 286L284 214M298 286L228 214" stroke="#F59E0B" stroke-width="10" stroke-linecap="round" opacity="0.75"/>
+  <!-- Crown block -->
+  <rect x="232" y="64" width="48" height="20" rx="4" fill="#F8FAFC"/>
+  <!-- Rig floor / water deck -->
+  <path d="M116 388H396" stroke="#38BDF8" stroke-width="18" stroke-linecap="round"/>
+  <path d="M148 424H364" stroke="#64748B" stroke-width="12" stroke-linecap="round"/>
+</svg>

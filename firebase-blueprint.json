@@ -1,0 +1,113 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated Drilling Supervisor profile with isolated PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 512 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "UserCampaign": {
+      "title": "UserCampaign",
+      "description": "Private Drilling Supervisor 14/21-day campaign state synced to Firestore.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "version": { "type": "number" },
+        "rig": { "type": "object" },
+        "project": { "type": "object" },
+        "vessels": { "type": "array" },
+        "contractors": { "type": "array" },
+        "equipment": { "type": "array" },
+        "activities": { "type": "array" },
+        "dailyWeather": { "type": "array" },
+        "dailyVesselPlacements": { "type": "array" },
+        "equipmentTransfers": { "type": "array" },
+        "pobMovements": { "type": "array" },
+        "vesselMovements": { "type": "array" },
+        "snapshots": { "type": "array" },
+        "activeShareCode": { "type": "string", "maxLength": 24 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid",
+        "version",
+        "rig",
+        "project",
+        "vessels",
+        "contractors",
+        "equipment",
+        "activities",
+        "dailyWeather",
+        "dailyVesselPlacements",
+        "equipmentTransfers",
+        "pobMovements",
+        "vesselMovements",
+        "snapshots",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SharedLookahead": {
+      "title": "SharedLookahead",
+      "description": "Sanitized public view-only snapshot of a Lookahead Board accessible via short code without login.",
+      "type": "object",
+      "properties": {
+        "shortCode": { "type": "string", "pattern": "^[a-zA-Z0-9]{5,12}$", "minLength": 5, "maxLength": 12 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "rig": { "type": "object" },
+        "project": { "type": "object" },
+        "horizon": { "type": "number" },
+        "activities": { "type": "array" },
+        "dailyWeather": { "type": "array" },
+        "dailyVesselPlacements": { "type": "array" },
+        "equipmentTransfers": { "type": "array" },
+        "pobMovements": { "type": "array" },
+        "isActive": { "type": "boolean" },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "shortCode",
+        "ownerUid",
+        "rig",
+        "project",
+        "horizon",
+        "activities",
+        "dailyWeather",
+        "dailyVesselPlacements",
+        "equipmentTransfers",
+        "pobMovements",
+        "isActive",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profile containing isolated PII."
+    },
+    "/users/{userId}/campaigns/{campaignId}": {
+      "schema": { "$ref": "#/entities/UserCampaign" },
+      "description": "Private DSV campaign operational state synced across devices."
+    },
+    "/sharedLookaheads/{shortCode}": {
+      "schema": { "$ref": "#/entities/SharedLookahead" },
+      "description": "Public read-only live lookahead board snapshots keyed by short link code."
+    }
+  }
+}

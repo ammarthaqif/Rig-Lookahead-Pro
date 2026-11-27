@@ -1,0 +1,6 @@
+{
+  "name": "RigLookahead Pro",
+  "description": "Offline-first 14 & 21-Day Drilling & Well Operations Lookahead, Equipment Loadout, POB Mob/Demob, and Marine Logistics System for Drilling Supervisors.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

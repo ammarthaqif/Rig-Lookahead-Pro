@@ -1,0 +1,205 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidShortCode(code) {
+      return code is string && code.size() >= 5 && code.size() <= 12 && code.matches('^[a-zA-Z0-9]+$');
+    }
+
+    function isMapList(val, maxLen) {
+      return val is list && val.size() <= maxLen && (val.size() == 0 || val[0] is map);
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.email is string
+        && data.email.size() <= 254
+        && data.displayName is string
+        && data.displayName.size() <= 120
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 512))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserCampaign(data, userId) {
+      return data.keys().hasAll([
+          'ownerUid', 'version', 'rig', 'project', 'vessels', 'contractors',
+          'equipment', 'activities', 'dailyWeather', 'dailyVesselPlacements',
+          'equipmentTransfers', 'pobMovements', 'vesselMovements', 'snapshots',
+          'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'version', 'rig', 'project', 'vessels', 'contractors',
+          'equipment', 'activities', 'dailyWeather', 'dailyVesselPlacements',
+          'equipmentTransfers', 'pobMovements', 'vesselMovements', 'snapshots',
+          'activeShareCode', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerUid is string
+        && data.ownerUid == userId
+        && data.ownerUid == request.auth.uid
+        && data.version is number
+        && data.version >= 1
+        && data.rig is map
+        && data.project is map
+        && isMapList(data.vessels, 200)
+        && isMapList(data.contractors, 200)
+        && isMapList(data.equipment, 500)
+        && isMapList(data.activities, 1000)
+        && isMapList(data.dailyWeather, 366)
+        && isMapList(data.dailyVesselPlacements, 500)
+        && isMapList(data.equipmentTransfers, 1000)
+        && isMapList(data.pobMovements, 1000)
+        && isMapList(data.vesselMovements, 500)
+        && isMapList(data.snapshots, 100)
+        && (!('activeShareCode' in data) || (data.activeShareCode is string && data.activeShareCode.size() <= 24))
+        && data.clientUpdatedAt is string
+        && data.clientUpdatedAt.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSharedLookahead(data, shortCode) {
+      return data.keys().hasAll([
+          'shortCode', 'ownerUid', 'rig', 'project', 'horizon', 'activities',
+          'dailyWeather', 'dailyVesselPlacements', 'equipmentTransfers', 'pobMovements',
+          'isActive', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'shortCode', 'ownerUid', 'rig', 'project', 'horizon', 'activities',
+          'dailyWeather', 'dailyVesselPlacements', 'equipmentTransfers', 'pobMovements',
+          'isActive', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.shortCode is string
+        && data.shortCode == shortCode
+        && data.ownerUid is string
+        && data.ownerUid == request.auth.uid
+        && data.rig is map
+        && data.project is map
+        && (data.horizon == 14 || data.horizon == 21)
+        && isMapList(data.activities, 1000)
+        && isMapList(data.dailyWeather, 366)
+        && isMapList(data.dailyVesselPlacements, 500)
+        && isMapList(data.equipmentTransfers, 1000)
+        && isMapList(data.pobMovements, 1000)
+        && data.isActive is bool
+        && data.clientUpdatedAt is string
+        && data.clientUpdatedAt.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Private User Profile (PII strictly restricted to owner)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'photoURL', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(userId) && isOwner(userId);
+
+      // Private Campaign Storage per Authenticated DSV
+      match /campaigns/{campaignId} {
+        allow get: if isValidId(userId) && isValidId(campaignId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerUid == request.auth.uid;
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(campaignId)
+          && isOwner(userId)
+          && isValidUserCampaign(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (exists(/databases/$(database)/documents/users/$(userId)) || existsAfter(/databases/$(database)/documents/users/$(userId)));
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(campaignId)
+          && isOwner(userId)
+          && isValidUserCampaign(incoming(), userId)
+          && existing().ownerUid == request.auth.uid
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'version', 'rig', 'project', 'vessels', 'contractors', 'equipment',
+            'activities', 'dailyWeather', 'dailyVesselPlacements', 'equipmentTransfers',
+            'pobMovements', 'vesselMovements', 'snapshots', 'activeShareCode',
+            'clientUpdatedAt', 'updatedAt'
+          ]);
+        allow delete: if isVerified()
+          && isValidId(userId)
+          && isValidId(campaignId)
+          && isOwner(userId)
+          && existing().ownerUid == request.auth.uid;
+      }
+    }
+
+    // Public Read-Only Live Share Lookahead Boards (No login required to read via exact shortCode)
+    match /sharedLookaheads/{shortCode} {
+      allow get: if isValidShortCode(shortCode) && resource.data.isActive == true;
+      allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+      allow create: if isVerified()
+        && isValidShortCode(shortCode)
+        && isValidSharedLookahead(incoming(), shortCode)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidShortCode(shortCode)
+        && isValidSharedLookahead(incoming(), shortCode)
+        && existing().ownerUid == request.auth.uid
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'rig', 'project', 'horizon', 'activities', 'dailyWeather',
+          'dailyVesselPlacements', 'equipmentTransfers', 'pobMovements',
+          'isActive', 'clientUpdatedAt', 'updatedAt'
+        ]);
+      allow delete: if isVerified()
+        && isValidShortCode(shortCode)
+        && existing().ownerUid == request.auth.uid;
+    }
+  }
+}
