@@ -179,7 +179,7 @@ export interface DailyVesselPlacement {
   date: string; // YYYY-MM-DD
   vesselId?: string;
   vesselName: string;
-  statusText: string; // e.g. "Ocean Pioneer @ Vanguard IV" or "Ocean Pioneer >> Vanguard IV"
+  statusText: string; // e.g. "Supply Vessel Bravo @ Rig Alpha-01" or "Supply Vessel Bravo >> Rig Alpha-01"
   tone: 'cyan' | 'yellow' | 'green' | 'neutral';
 }
 
@@ -208,7 +208,7 @@ export interface PobMovement {
   mobCount: number;   // ON
   demobCount: number; // OFF
   transportMode: TransportMode;
-  routeGroup: string; // e.g., "FCB via Terminal-A", "Chopper via Harbor Helibase", "Aurora Carrier (Floatel)"
+  routeGroup: string; // e.g., "FCB via Terminal-A", "Chopper via Harbor Helibase", "Support Floatel A (Floatel)"
   groupTone: CrewGroupTone;
   flightOrVesselRef: string;
   notes: string;

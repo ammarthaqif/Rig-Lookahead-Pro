@@ -213,8 +213,8 @@ export const EquipmentImportTab: React.FC<EquipmentImportTabProps> = ({
       {
         Date: addDaysISO(asOf, 1),
         Direction: 'TO RIG (Call-Out)',
-        Contractor: 'Meridian',
-        Vessel: 'Ocean Pioneer',
+        Contractor: 'Beta Completions',
+        Vessel: 'Supply Vessel Bravo',
         'Equipment / Package': '12 1/4" RSS/LWD Directional BHA Basket + Spare Collars',
         Qty: 2,
         Unit: 'Baskets',
@@ -223,30 +223,30 @@ export const EquipmentImportTab: React.FC<EquipmentImportTabProps> = ({
       {
         Date: addDaysISO(asOf, 2),
         Direction: 'TO RIG (Call-Out)',
-        Contractor: 'AFC',
-        Vessel: 'Ocean Crest',
-        'Equipment / Package': 'Class G Cement + High-Temp Retarder Bulk Silo',
-        Qty: 85,
+        Contractor: 'Gamma Fluids',
+        Vessel: 'Supply Vessel Echo',
+        'Equipment / Package': 'Class G Cement + Retarder Bulk Silo',
+        Qty: 50,
         Unit: 'MT',
-        'Lead Time (Days)': 3,
+        'Lead Time (Days)': 2,
       },
       {
         Date: addDaysISO(asOf, 4),
         Direction: 'FROM RIG (Demob)',
-        Contractor: 'Vertex',
-        Vessel: 'Aurora Carrier (Floatel)',
-        'Equipment / Package': 'Burner Booms, DAQ Cabin, Surge Tank, Separator & N2 Pump',
-        Qty: 7,
+        Contractor: 'Delta Testing',
+        Vessel: 'Support Floatel A (Floatel)',
+        'Equipment / Package': 'Surface Well Test Package (Separator, Surge Tank, DAQ & Pumps)',
+        Qty: 5,
         Unit: 'Skids',
         'Lead Time (Days)': 2,
       },
       {
         Date: addDaysISO(asOf, 5),
         Direction: 'FROM RIG (Demob)',
-        Contractor: 'Meridian',
-        Vessel: 'Ocean Crest',
+        Contractor: 'Beta Completions',
+        Vessel: 'Supply Vessel Echo',
         'Equipment / Package': 'Empty Nitrogen Tanks & Excess Completion Tools Backload',
-        Qty: 6,
+        Qty: 4,
         Unit: 'Tanks',
         'Lead Time (Days)': 1,
       },
@@ -287,7 +287,7 @@ export const EquipmentImportTab: React.FC<EquipmentImportTabProps> = ({
       unit: d.unit,
       quantityOnHand: d.quantity,
       leadTimeDays: d.leadTimeDays,
-      loadoutBase: 'Northport Supply Base',
+      loadoutBase: 'Sample Supply Base',
       whereabouts: d.whereabouts,
       contractorName: d.contractorName,
       notes: `Imported from ${d.contractorName} Excel (${d.direction === 'TO_RIG' ? 'Call-Out' : 'Demob'})`,
@@ -337,7 +337,7 @@ export const EquipmentImportTab: React.FC<EquipmentImportTabProps> = ({
               list="equip-contractor-list"
               value={defaultContractor}
               onChange={(e) => setDefaultContractor(e.target.value)}
-              placeholder="e.g., Meridian, Vertex, AFC"
+              placeholder="e.g., Beta Completions, Gamma Fluids"
               className="w-full rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2"
             />
             <datalist id="equip-contractor-list">

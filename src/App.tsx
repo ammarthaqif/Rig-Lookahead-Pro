@@ -28,6 +28,7 @@ import {
 } from './engine/lookaheadEngine';
 import {
   clearSyncedOrAllQueue,
+  clearSyncLogs,
   enqueueSyncMutation,
   loadCampaignState,
   loadSyncLogs,
@@ -103,11 +104,15 @@ function getShareCodeFromUrl(): string | null {
 }
 
 function isDummySeedCampaign(s: CampaignState): boolean {
-  return (
+  const isCurrentDummy =
+    s.rig.wellId === 'Demo Well X-01' &&
+    s.rig.rigName === 'Rig Alpha-01' &&
+    s.rig.operatorName === 'Sample Operator Corp';
+  const isPrevDummy =
     s.rig.wellId === 'Kestrel-B 204' &&
     s.rig.rigName === 'Rig Vanguard IV' &&
-    s.rig.operatorName === 'Apex Offshore Energy'
-  );
+    s.rig.operatorName === 'Apex Offshore Energy';
+  return isCurrentDummy || isPrevDummy;
 }
 
 export default function App() {
@@ -232,6 +237,16 @@ function DsvWorkspaceApp() {
           updatedAt: new Date().toISOString(),
         };
         await saveCampaignState(loaded);
+      }
+
+      try {
+        const purgeFlagKey = 'riglookahead_logs_sanitized_v3';
+        if (typeof window !== 'undefined' && !window.localStorage.getItem(purgeFlagKey)) {
+          await clearSyncLogs();
+          window.localStorage.setItem(purgeFlagKey, '1');
+        }
+      } catch {
+        // Ignore storage errors
       }
 
       const [q, logs] = await Promise.all([loadSyncQueue(), loadSyncLogs()]);
@@ -504,7 +519,11 @@ function DsvWorkspaceApp() {
   const handleSignOut = async () => {
     setAuthError(null);
     const prevUid = user?.uid;
-    await signOut(auth);
+    try {
+      await signOut(auth);
+    } catch (err) {
+      console.warn('Firebase signOut notice:', err);
+    }
     clearEntitlementCache(prevUid);
     setSubscription(null);
     setActiveTab((curr) => (curr === 'admin' ? 'board' : curr));
@@ -515,7 +534,9 @@ function DsvWorkspaceApp() {
     setHorizon(clean.project.defaultHorizon);
     await saveCampaignState(clean);
     await clearSyncedOrAllQueue();
+    await clearSyncLogs();
     setSyncQueue([]);
+    setSyncLogs([]);
   };
 
   const handlePublishOrRefreshShare = async (): Promise<string | null> => {
@@ -659,10 +680,19 @@ function DsvWorkspaceApp() {
     );
   };
 
-  const handleClearAllData = () => {
+  const handleClearAllData = async () => {
     const clean = buildCleanCampaignState();
     setHorizon(clean.project.defaultHorizon);
+    await clearSyncedOrAllQueue();
+    await clearSyncLogs();
+    setSyncQueue([]);
+    setSyncLogs([]);
     void commitMutation(clean, 'CAMPAIGN_CLEAR', 'Cleared all data to clean database');
+  };
+
+  const handleClearSyncLogsOnly = async () => {
+    await clearSyncLogs();
+    setSyncLogs([]);
   };
 
   const handlePopulateSampleData = () => {
@@ -671,7 +701,7 @@ function DsvWorkspaceApp() {
     void commitMutation(
       sample,
       'CAMPAIGN_POPULATE_SAMPLE',
-      'Populated sample Kestrel-B 204 / Rig Vanguard IV campaign'
+      'Populated sample Demo Well X-01 / Rig Alpha-01 campaign'
     );
   };
 
@@ -1110,17 +1140,18 @@ function DsvWorkspaceApp() {
 
           {/* Google Account Auth */}
           {user ? (
-            <div className="hidden sm:flex items-center gap-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs">
-              <span className="max-w-[140px] truncate font-medium text-slate-700 dark:text-slate-200">
+            <div className="flex items-center gap-2 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs">
+              <span className="hidden md:inline max-w-[140px] truncate font-medium text-slate-700 dark:text-slate-200">
                 {user.email}
               </span>
               <button
                 type="button"
                 onClick={() => void handleSignOut()}
-                title="Sign Out"
-                className="p-0.5 text-slate-400 hover:text-rose-500 cursor-pointer"
+                title={`Sign out (${user.email || 'Account'})`}
+                className="inline-flex items-center gap-1 font-semibold text-slate-700 dark:text-slate-200 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer whitespace-nowrap"
               >
                 <LogOut className="w-3.5 h-3.5" />
+                <span>Sign out</span>
               </button>
             </div>
           ) : (
@@ -1406,6 +1437,7 @@ function DsvWorkspaceApp() {
           subscription={subscription}
           isOnline={effectiveOnline}
           onSignInGoogle={() => void handleSignInGoogle()}
+          onSignOut={() => void handleSignOut()}
           onSubscriptionActivated={(sub) => {
             setSubscription(sub);
             if (user) saveVerifiedEntitlementCache(user, sub);
@@ -1427,8 +1459,9 @@ function DsvWorkspaceApp() {
           onSaveVessels={handleSaveVessels}
           onSaveContractors={handleSaveContractors}
           onSaveEquipment={handleSaveEquipment}
-          onClearAllData={handleClearAllData}
+          onClearAllData={() => void handleClearAllData()}
           onPopulateSampleData={handlePopulateSampleData}
+          onClearSyncLogs={() => void handleClearSyncLogsOnly()}
           onImportStateJson={(imported) => {
             if (!canInstallOffline) {
               setShowSubscriptionModal(true);

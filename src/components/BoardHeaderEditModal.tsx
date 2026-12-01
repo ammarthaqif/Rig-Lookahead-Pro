@@ -195,7 +195,7 @@ export const BoardHeaderEditModal: React.FC<BoardHeaderEditModalProps> = ({
                 type="text"
                 value={form.operatorName}
                 onChange={(e) => setForm({ ...form, operatorName: e.target.value })}
-                placeholder="e.g., Apex Offshore Energy"
+                placeholder="e.g., Sample Operator Corp"
                 className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs"
               />
             </div>
@@ -208,7 +208,7 @@ export const BoardHeaderEditModal: React.FC<BoardHeaderEditModalProps> = ({
                 type="text"
                 value={form.rigName}
                 onChange={(e) => setForm({ ...form, rigName: e.target.value })}
-                placeholder="e.g., Rig Vanguard IV"
+                placeholder="e.g., Rig Alpha-01"
                 className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs"
               />
             </div>
@@ -221,7 +221,7 @@ export const BoardHeaderEditModal: React.FC<BoardHeaderEditModalProps> = ({
                 type="text"
                 value={form.wellId}
                 onChange={(e) => setForm({ ...form, wellId: e.target.value })}
-                placeholder="e.g., Kestrel-B 204"
+                placeholder="e.g., Demo Well X-01"
                 className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs"
               />
             </div>

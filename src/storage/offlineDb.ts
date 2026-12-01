@@ -218,3 +218,25 @@ export async function appendSyncLog(entry: SyncLogEntry): Promise<void> {
     // Ignore
   }
 }
+
+export async function clearSyncLogs(): Promise<void> {
+  if (hasIndexedDB()) {
+    try {
+      const db = await openDatabase();
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_LOGS, 'readwrite');
+        tx.objectStore(STORE_LOGS).clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    } catch {
+      // Fall through
+    }
+  }
+  try {
+    window.localStorage.removeItem(LS_LOGS_KEY);
+  } catch {
+    // Ignore
+  }
+}

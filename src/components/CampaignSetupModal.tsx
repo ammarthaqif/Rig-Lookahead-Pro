@@ -85,6 +85,7 @@ interface CampaignSetupModalProps {
   onClearAllData: () => void;
   onPopulateSampleData: () => void;
   onImportStateJson: (state: CampaignState) => void;
+  onClearSyncLogs?: () => void;
 }
 
 export const CampaignSetupModal: React.FC<CampaignSetupModalProps> = ({
@@ -101,6 +102,7 @@ export const CampaignSetupModal: React.FC<CampaignSetupModalProps> = ({
   onClearAllData,
   onPopulateSampleData,
   onImportStateJson,
+  onClearSyncLogs,
 }) => {
   const [tab, setTab] = useState<'rig' | 'vessels' | 'contractors' | 'equipment' | 'data'>('rig');
   const [confirmClear, setConfirmClear] = useState(false);
@@ -171,19 +173,19 @@ export const CampaignSetupModal: React.FC<CampaignSetupModalProps> = ({
       fileName = 'vessels-master-sample.xlsx';
       sampleRows = [
         {
-          'Vessel Name': 'Ocean Pioneer',
+          'Vessel Name': 'Supply Vessel Bravo',
           Type: 'PSV',
           Status: 'On Location',
-          'Home Base': 'Northport Supply Base',
-          'Deck Capacity (MT)': 1200,
+          'Home Base': 'Sample Supply Base',
+          'Deck Capacity (MT)': 1000,
           Notes: 'Primary supply run',
         },
         {
-          'Vessel Name': 'Aurora Carrier',
+          'Vessel Name': 'Support Floatel A',
           Type: 'AHTS',
           Status: 'At Base',
-          'Home Base': 'Northport Base',
-          'Deck Capacity (MT)': 900,
+          'Home Base': 'Sample Supply Base',
+          'Deck Capacity (MT)': 750,
           Notes: 'Rig move support',
         },
       ];
@@ -192,13 +194,13 @@ export const CampaignSetupModal: React.FC<CampaignSetupModalProps> = ({
       fileName = 'contractors-master-sample.xlsx';
       sampleRows = [
         {
-          Company: 'Meridian Directional',
+          Company: 'Beta Completions Ltd',
           Discipline: 'Directional Drilling & MWD/LWD',
           'Focal Contact': 'Liam Brooks',
           'Phone / Email': 'liam.brooks@example.com',
         },
         {
-          Company: 'AFC Fluids & Cementing',
+          Company: 'Gamma Fluids & Cement',
           Discipline: 'Mud Engineering & Solid Control',
           'Focal Contact': 'Noah Grant',
           'Phone / Email': 'noah.grant@example.com',
@@ -214,10 +216,10 @@ export const CampaignSetupModal: React.FC<CampaignSetupModalProps> = ({
           Category: 'BHA / Directional',
           Unit: 'Set',
           Qty: 2,
-          'Lead Time (Days)': 3,
-          'Loadout Base': 'Northport Supply Base',
+          'Lead Time (Days)': 2,
+          'Loadout Base': 'Sample Supply Base',
           Whereabouts: 'Supply Base',
-          Contractor: 'Meridian Directional',
+          Contractor: 'Beta Completions Ltd',
           Notes: 'Verify stabilizer gauge',
         },
         {
@@ -225,11 +227,11 @@ export const CampaignSetupModal: React.FC<CampaignSetupModalProps> = ({
           'Item Name': '9-5/8" 47# L80 Production Casing',
           Category: 'Tubulars & Casing',
           Unit: 'Joints',
-          Qty: 140,
-          'Lead Time (Days)': 4,
-          'Loadout Base': 'Northport Supply Base',
+          Qty: 100,
+          'Lead Time (Days)': 3,
+          'Loadout Base': 'Sample Supply Base',
           Whereabouts: 'Quayside / Loadout Yard',
-          Contractor: 'Trident Tubular Services',
+          Contractor: 'Sample Tubular Services',
           Notes: 'Drifted & tallied',
         },
       ];
@@ -378,7 +380,7 @@ export const CampaignSetupModal: React.FC<CampaignSetupModalProps> = ({
           unit: String((colUnit ? r[colUnit] : '') || 'Each').trim(),
           quantityOnHand: Number.isFinite(qtyRaw) && qtyRaw > 0 ? qtyRaw : 1,
           leadTimeDays: Number.isFinite(leadRaw) && leadRaw >= 0 ? leadRaw : 3,
-          loadoutBase: String((colBase ? r[colBase] : '') || 'Northport Supply Base').trim(),
+          loadoutBase: String((colBase ? r[colBase] : '') || 'Sample Supply Base').trim(),
           whereabouts: normalizeEquipmentWhereabouts(colWhere ? r[colWhere] : 'Supply Base'),
           notes: colNotes ? String(r[colNotes] ?? '').trim() : '',
         };
@@ -1134,8 +1136,8 @@ export const CampaignSetupModal: React.FC<CampaignSetupModalProps> = ({
                           category: 'BHA / Directional',
                           unit: 'Each',
                           quantityOnHand: 1,
-                          leadTimeDays: 3,
-                          loadoutBase: 'Northport Supply Base',
+                          leadTimeDays: 2,
+                          loadoutBase: 'Sample Supply Base',
                           whereabouts: 'Supply Base',
                           notes: '',
                         },
@@ -1354,7 +1356,7 @@ export const CampaignSetupModal: React.FC<CampaignSetupModalProps> = ({
                   className="inline-flex items-center gap-1.5 rounded border border-sky-400/50 bg-sky-500/10 px-3 py-2 font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-500/20 cursor-pointer"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  Populate Sample Campaign (Kestrel-B 204)
+                  Populate Sample Campaign (Demo Well X-01)
                 </button>
               </div>
               {importError && <p className="text-rose-600">{importError}</p>}
@@ -1381,9 +1383,20 @@ export const CampaignSetupModal: React.FC<CampaignSetupModalProps> = ({
                 </div>
 
                 <div>
-                  <h4 className="font-semibold text-slate-900 dark:text-slate-100 mb-2">
-                    Recent Sync Log ({syncLogs.length})
-                  </h4>
+                  <div className="flex items-center justify-between mb-2">
+                    <h4 className="font-semibold text-slate-900 dark:text-slate-100">
+                      Recent Sync Log ({syncLogs.length})
+                    </h4>
+                    {onClearSyncLogs && syncLogs.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={onClearSyncLogs}
+                        className="text-[11px] font-medium text-slate-500 hover:text-rose-500 cursor-pointer"
+                      >
+                        Clear Log
+                      </button>
+                    )}
+                  </div>
                   <div className="max-h-52 overflow-y-auto rounded border border-slate-200 dark:border-slate-800 p-2 space-y-1.5">
                     {syncLogs.length === 0 ? (
                       <p className="text-slate-400 p-2">No sync runs logged yet.</p>

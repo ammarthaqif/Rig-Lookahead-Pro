@@ -8,6 +8,7 @@ import {
   KeyRound,
   Lock,
   LogIn,
+  LogOut,
   ShieldCheck,
   X,
 } from 'lucide-react';
@@ -27,6 +28,7 @@ interface SubscriptionModalProps {
   subscription: UserSubscription | null;
   isOnline: boolean;
   onSignInGoogle: () => void;
+  onSignOut?: () => void;
   onSubscriptionActivated: (sub: UserSubscription) => void;
   onClose: () => void;
 }
@@ -36,6 +38,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
   subscription,
   isOnline,
   onSignInGoogle,
+  onSignOut,
   onSubscriptionActivated,
   onClose,
 }) => {
@@ -179,23 +182,38 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                   UID: {user.uid}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => void handleCopyAccountInfo()}
-                className="inline-flex items-center gap-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer whitespace-nowrap shrink-0"
-              >
-                {copiedEmail ? (
-                  <>
-                    <Check className="w-3 h-3 text-emerald-500" />
-                    Copied
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3 h-3" />
-                    Copy ID
-                  </>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyAccountInfo()}
+                  className="inline-flex items-center gap-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer whitespace-nowrap"
+                >
+                  {copiedEmail ? (
+                    <>
+                      <Check className="w-3 h-3 text-emerald-500" />
+                      Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3" />
+                      Copy ID
+                    </>
+                  )}
+                </button>
+                {onSignOut && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSignOut();
+                      onClose();
+                    }}
+                    className="inline-flex items-center gap-1 rounded border border-rose-500/40 bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-rose-600 dark:text-rose-300 hover:bg-rose-500/20 cursor-pointer whitespace-nowrap"
+                  >
+                    <LogOut className="w-3 h-3" />
+                    Sign out
+                  </button>
                 )}
-              </button>
+              </div>
             </div>
           )}
 

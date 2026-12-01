@@ -63,7 +63,7 @@ export const PobMarineView: React.FC<PobMarineViewProps> = ({
   // Vessel Movement modal state
   const [showAddVesselMov, setShowAddVesselMov] = useState(false);
   const [vmVesselId, setVmVesselId] = useState(state.vessels[0]?.id || '');
-  const [vmOrigin, setVmOrigin] = useState('Northport Supply Base');
+  const [vmOrigin, setVmOrigin] = useState('Sample Supply Base');
   const [vmDest, setVmDest] = useState(state.rig.rigName);
   const [vmEtdDate, setVmEtdDate] = useState(state.project.asOfDate);
   const [vmEtdTime, setVmEtdTime] = useState('06:00');

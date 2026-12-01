@@ -31,7 +31,7 @@ interface BoardCellEditModalProps {
 const DEFAULT_ROUTE_GROUPS = [
   'FCB via Terminal-A',
   'Chopper via Harbor Helibase',
-  'Aurora Carrier (Floatel)',
+  'Support Floatel A (Floatel)',
   'FCB via Terminal-A - Final Demob',
 ];
 
@@ -85,7 +85,7 @@ export const BoardCellEditModal: React.FC<BoardCellEditModalProps> = ({
 
   const addEquipRow = () => {
     const dir = mode === 'FROM_RIG' ? 'FROM_RIG' : 'TO_RIG';
-    const defaultVessel = state.vessels[0]?.name || 'Ocean Pioneer';
+    const defaultVessel = state.vessels[0]?.name || 'Supply Vessel Bravo';
     setEquipItems((prev) => [
       ...prev,
       {
@@ -107,7 +107,7 @@ export const BoardCellEditModal: React.FC<BoardCellEditModalProps> = ({
   };
 
   const addVesselRow = () => {
-    const defaultVessel = state.vessels[0]?.name || 'Ocean Pioneer';
+    const defaultVessel = state.vessels[0]?.name || 'Supply Vessel Bravo';
     setVesselItems((prev) => [
       ...prev,
       {
@@ -312,7 +312,7 @@ export const BoardCellEditModal: React.FC<BoardCellEditModalProps> = ({
                                 )
                               )
                             }
-                            placeholder="e.g. Ocean Pioneer, Ocean Crest, Aurora Carrier"
+                            placeholder="e.g. Supply Vessel Bravo, Supply Vessel Echo"
                             className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs"
                           />
                         </div>
@@ -330,7 +330,7 @@ export const BoardCellEditModal: React.FC<BoardCellEditModalProps> = ({
                                 )
                               )
                             }
-                            placeholder="e.g. Meridian / Supply Base"
+                            placeholder="e.g. Beta Completions / Supply Base"
                             className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs"
                           />
                         </div>
@@ -395,7 +395,7 @@ export const BoardCellEditModal: React.FC<BoardCellEditModalProps> = ({
                             )
                           )
                         }
-                        placeholder="e.g. Ocean Pioneer @ Vanguard IV"
+                        placeholder="e.g. Supply Vessel Bravo @ Rig Alpha-01"
                         className="flex-1 min-w-[200px] rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs"
                       />
                       <select
@@ -526,7 +526,7 @@ export const BoardCellEditModal: React.FC<BoardCellEditModalProps> = ({
                               )
                             )
                           }
-                          placeholder="e.g. Meridian Completions"
+                          placeholder="e.g. Beta Completions"
                           className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1 text-xs"
                         />
                       </div>

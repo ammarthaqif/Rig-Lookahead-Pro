@@ -225,22 +225,22 @@ export const LogisticsAndLoadoutView: React.FC<LogisticsAndLoadoutViewProps> = (
     const sample = [
       {
         Date: asOf,
-        Vessel: 'Ocean Pioneer',
-        Status: 'Ocean Pioneer @ Northport (discharge)',
+        Vessel: 'Supply Vessel Bravo',
+        Status: 'Supply Vessel Bravo @ Sample Supply Base (loadout)',
         Tone: 'yellow',
         Weather: 'Marginal-Bad',
       },
       {
         Date: addDaysISO(asOf, 1),
-        Vessel: 'Ocean Pioneer',
-        Status: 'Ocean Pioneer >> Rig',
+        Vessel: 'Supply Vessel Bravo',
+        Status: 'Supply Vessel Bravo >> Rig',
         Tone: 'yellow',
         Weather: 'Marginal',
       },
       {
         Date: addDaysISO(asOf, 2),
-        Vessel: 'Ocean Crest',
-        Status: 'Ocean Crest @ Rig',
+        Vessel: 'Supply Vessel Echo',
+        Status: 'Supply Vessel Echo @ Rig',
         Tone: 'green',
         Weather: 'Good',
       },
@@ -632,7 +632,7 @@ export const LogisticsAndLoadoutView: React.FC<LogisticsAndLoadoutViewProps> = (
                   type="text"
                   value={trContractor}
                   onChange={(e) => setTrContractor(e.target.value)}
-                  placeholder="Contractor (e.g., Meridian / Vertex)"
+                  placeholder="Contractor (e.g., Beta Completions / Delta Testing)"
                   className="w-full rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2 py-1.5"
                 />
                 <div className="flex gap-2">
@@ -730,7 +730,7 @@ export const LogisticsAndLoadoutView: React.FC<LogisticsAndLoadoutViewProps> = (
                     type="text"
                     value={vpStatusText}
                     onChange={(e) => setVpStatusText(e.target.value)}
-                    placeholder="e.g., Ocean Pioneer >> Vanguard IV"
+                    placeholder="e.g., Supply Vessel Bravo >> Rig Alpha-01"
                     className="flex-1 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2 py-1.5"
                   />
                   <button
