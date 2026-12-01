@@ -2,6 +2,7 @@ import { User } from 'firebase/auth';
 import { SubscriptionPlan, UserSubscription } from '../types/operations';
 
 export const ADMIN_EMAIL = 'ammarthaqif.ar@gmail.com';
+export const FREE_DSV_ACTIVITY_LIMIT = 30;
 const ENTITLEMENT_PREFIX = 'riglookahead_entitlement_v1_';
 
 let swRegisteredInSession = false;

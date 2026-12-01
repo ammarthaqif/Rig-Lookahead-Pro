@@ -4,6 +4,7 @@ import {
   ClipboardPaste,
   Download,
   FileSpreadsheet,
+  Lock,
   Plus,
   Sparkles,
   Trash2,
@@ -74,6 +75,8 @@ interface CampaignSetupModalProps {
   state: CampaignState;
   syncQueue: SyncQueueItem[];
   syncLogs: SyncLogEntry[];
+  isPaidUser?: boolean;
+  onOpenSubscriptionModal?: () => void;
   onClose: () => void;
   onSaveRigAndProject: (rig: RigDetails, project: ProjectDetails) => void;
   onSaveVessels: (vessels: Vessel[]) => void;
@@ -88,6 +91,8 @@ export const CampaignSetupModal: React.FC<CampaignSetupModalProps> = ({
   state,
   syncQueue,
   syncLogs,
+  isPaidUser = false,
+  onOpenSubscriptionModal,
   onClose,
   onSaveRigAndProject,
   onSaveVessels,
@@ -541,6 +546,10 @@ export const CampaignSetupModal: React.FC<CampaignSetupModalProps> = ({
   };
 
   const handleExportJson = () => {
+    if (!isPaidUser) {
+      setImportError('Campaign backup export is disabled on the Free plan.');
+      return;
+    }
     const blob = new Blob([JSON.stringify(state, null, 2)], {
       type: 'application/json',
     });
@@ -553,6 +562,11 @@ export const CampaignSetupModal: React.FC<CampaignSetupModalProps> = ({
   };
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!isPaidUser) {
+      setImportError('Campaign backup import is disabled on the Free plan.');
+      e.target.value = '';
+      return;
+    }
     const file = e.target.files?.[0];
     if (!file) return;
     try {
@@ -1238,21 +1252,63 @@ export const CampaignSetupModal: React.FC<CampaignSetupModalProps> = ({
 
           {tab === 'data' && (
             <div className="space-y-5">
+              {!isPaidUser && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-300">
+                  <div className="flex items-center gap-2">
+                    <Lock className="w-4 h-4 shrink-0" />
+                    <span>
+                      <strong>Paid Subscription Required:</strong> Campaign Backup Import &amp; Export
+                      (JSON) is disabled on Free accounts.
+                    </span>
+                  </div>
+                  {onOpenSubscriptionModal && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenSubscriptionModal();
+                      }}
+                      className="rounded bg-amber-500 px-3 py-1.5 text-[11px] font-bold text-slate-950 hover:bg-amber-400 cursor-pointer shrink-0"
+                    >
+                      Upgrade Plan
+                    </button>
+                  )}
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center gap-3 rounded border border-slate-200 dark:border-slate-800 p-4 bg-slate-50/50 dark:bg-slate-900/40">
                 <button
                   type="button"
+                  disabled={!isPaidUser}
                   onClick={handleExportJson}
-                  className="inline-flex items-center gap-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-medium hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+                  title={
+                    isPaidUser
+                      ? 'Export full campaign backup JSON'
+                      : 'Paid subscription required to export campaign backup JSON'
+                  }
+                  className="inline-flex items-center gap-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-medium hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  <Download className="w-3.5 h-3.5" />
+                  {isPaidUser ? <Download className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
                   Export Campaign JSON
                 </button>
 
-                <label className="inline-flex items-center gap-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-medium hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer">
-                  <Upload className="w-3.5 h-3.5" />
-                  Import Campaign JSON
-                  <input type="file" accept=".json" onChange={handleImportFile} className="hidden" />
-                </label>
+                {isPaidUser ? (
+                  <label className="inline-flex items-center gap-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-medium hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    Import Campaign JSON
+                    <input type="file" accept=".json" onChange={handleImportFile} className="hidden" />
+                  </label>
+                ) : (
+                  <button
+                    type="button"
+                    disabled
+                    title="Paid subscription required to import campaign backup JSON"
+                    className="inline-flex items-center gap-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-medium opacity-45 cursor-not-allowed"
+                  >
+                    <Lock className="w-3.5 h-3.5" />
+                    Import Campaign JSON
+                  </button>
+                )}
 
                 {!confirmClear ? (
                   <button

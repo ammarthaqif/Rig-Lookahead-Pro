@@ -18,11 +18,15 @@ import {
   DrillingActivity,
 } from '../types/operations';
 import { diffDaysISO, formatDayWithWeekday, minutesToHHMM } from '../utils/dateUtils';
+import { FREE_DSV_ACTIVITY_LIMIT } from '../storage/offlineEntitlement';
 import { DsvImportModal } from './DsvImportModal';
 
 interface DsvInputSheetViewProps {
   state: CampaignState;
   highlightedActivityId?: string | null;
+  isPaidUser?: boolean;
+  freeRowLimit?: number;
+  onOpenSubscriptionModal?: () => void;
   onReplaceAllActivities: (activities: DrillingActivity[], summary: string) => void;
   onImportActivities?: (activities: DrillingActivity[], mode: 'append' | 'replace') => void;
   onPopulateSampleData?: () => void;
@@ -117,6 +121,9 @@ const HoursCellInput: React.FC<HoursCellInputProps> = ({
 export const DsvInputSheetView: React.FC<DsvInputSheetViewProps> = ({
   state,
   highlightedActivityId,
+  isPaidUser = false,
+  freeRowLimit = FREE_DSV_ACTIVITY_LIMIT,
+  onOpenSubscriptionModal,
   onReplaceAllActivities,
   onImportActivities,
   onPopulateSampleData,
@@ -131,6 +138,8 @@ export const DsvInputSheetView: React.FC<DsvInputSheetViewProps> = ({
     () => [...state.activities].sort((a, b) => a.orderIndex - b.orderIndex),
     [state.activities]
   );
+
+  const atRowLimit = !isPaidUser && sortedActivities.length >= freeRowLimit;
 
   // Compute cumulative days and summary totals
   const totals = useMemo(() => {
@@ -164,6 +173,10 @@ export const DsvInputSheetView: React.FC<DsvInputSheetViewProps> = ({
   };
 
   const insertRowAfter = (afterIndex: number, kind: ActivityRowKind) => {
+    if (!isPaidUser && sortedActivities.length >= freeRowLimit) {
+      onOpenSubscriptionModal?.();
+      return;
+    }
     const ref = sortedActivities[afterIndex];
     const newRow: DrillingActivity = {
       id: `act-${Date.now().toString(36)}`,
@@ -263,30 +276,68 @@ export const DsvInputSheetView: React.FC<DsvInputSheetViewProps> = ({
           </button>
           <button
             type="button"
+            disabled={atRowLimit}
             onClick={() => insertRowAfter(sortedActivities.length - 1, 'section')}
-            className="inline-flex items-center gap-1 rounded border border-slate-300 dark:border-slate-700 bg-slate-900 text-white px-2.5 py-1.5 font-semibold hover:bg-slate-800 cursor-pointer"
+            title={atRowLimit ? `Free plan limit (${freeRowLimit} rows) reached` : 'Add Section Header'}
+            className="inline-flex items-center gap-1 rounded border border-slate-300 dark:border-slate-700 bg-slate-900 text-white px-2.5 py-1.5 font-semibold hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             Section Header
           </button>
           <button
             type="button"
+            disabled={atRowLimit}
             onClick={() => insertRowAfter(sortedActivities.length - 1, 'weather')}
-            className="inline-flex items-center gap-1 rounded border border-blue-800 bg-[#1F4E78] text-white px-2.5 py-1.5 font-semibold hover:opacity-90 cursor-pointer"
+            title={atRowLimit ? `Free plan limit (${freeRowLimit} rows) reached` : 'Add WOW / Weather Row'}
+            className="inline-flex items-center gap-1 rounded border border-blue-800 bg-[#1F4E78] text-white px-2.5 py-1.5 font-semibold hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             WOW / Weather
           </button>
           <button
             type="button"
+            disabled={atRowLimit}
             onClick={() => insertRowAfter(sortedActivities.length - 1, 'operation')}
-            className="inline-flex items-center gap-1 rounded bg-amber-500 text-slate-950 px-3 py-1.5 font-bold hover:bg-amber-400 cursor-pointer"
+            title={atRowLimit ? `Free plan limit (${freeRowLimit} rows) reached` : 'Add Operation Row'}
+            className="inline-flex items-center gap-1 rounded bg-amber-500 text-slate-950 px-3 py-1.5 font-bold hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             Add Operation
           </button>
         </div>
       </div>
+
+      {!isPaidUser && (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-4 py-2 text-xs ${
+            atRowLimit
+              ? 'border-amber-500/50 bg-amber-500/10 text-amber-800 dark:text-amber-300'
+              : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 text-slate-600 dark:text-slate-300'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <Lock className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              <strong>Free Plan DSV Limit:</strong>{' '}
+              <span className="font-mono font-bold tabular-nums">
+                {sortedActivities.length} / {freeRowLimit}
+              </span>{' '}
+              activity rows used.
+              {atRowLimit &&
+                ' Limit reached — delete existing rows or upgrade to a paid plan for unlimited activities.'}
+            </span>
+          </div>
+          {onOpenSubscriptionModal && (
+            <button
+              type="button"
+              onClick={onOpenSubscriptionModal}
+              className="rounded bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-amber-400 cursor-pointer shrink-0"
+            >
+              Upgrade Plan
+            </button>
+          )}
+        </div>
+      )}
 
       {sortedActivities.length === 0 && (
         <div className="rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-[#111926] p-6 text-center space-y-3">
@@ -382,9 +433,14 @@ export const DsvInputSheetView: React.FC<DsvInputSheetViewProps> = ({
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
+                            disabled={atRowLimit}
                             onClick={() => insertRowAfter(idx, 'operation')}
-                            className="p-1 text-amber-400 hover:text-amber-300 cursor-pointer"
-                            title="Insert Operation Below"
+                            className="p-1 text-amber-400 hover:text-amber-300 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                            title={
+                              atRowLimit
+                                ? `Free plan limit (${freeRowLimit} rows) reached`
+                                : 'Insert Operation Below'
+                            }
                           >
                             <Plus className="w-3.5 h-3.5" />
                           </button>
@@ -596,21 +652,30 @@ export const DsvInputSheetView: React.FC<DsvInputSheetViewProps> = ({
                         </button>
                         <button
                           type="button"
+                          disabled={atRowLimit}
                           onClick={() => insertRowAfter(idx, 'operation')}
-                          className="p-1 text-emerald-600 hover:text-emerald-800 cursor-pointer"
-                          title="Insert Operation Below"
+                          className="p-1 text-emerald-600 hover:text-emerald-800 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                          title={
+                            atRowLimit
+                              ? `Free plan limit (${freeRowLimit} rows) reached`
+                              : 'Insert Operation Below'
+                          }
                         >
                           <Plus className="w-3 h-3" />
                         </button>
                         <button
                           type="button"
-                          disabled={act.durationMinutes < 120}
+                          disabled={act.durationMinutes < 120 || atRowLimit}
                           onClick={() => {
                             setSplittingRow(act);
                             setSplitHours(Math.max(0.5, Math.floor(act.durationMinutes / 120)));
                           }}
-                          className="p-1 text-slate-600 hover:text-slate-900 disabled:opacity-25 cursor-pointer"
-                          title="Split Operation"
+                          className="p-1 text-slate-600 hover:text-slate-900 disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+                          title={
+                            atRowLimit
+                              ? `Free plan limit (${freeRowLimit} rows) reached`
+                              : 'Split Operation'
+                          }
                         >
                           <Scissors className="w-3 h-3" />
                         </button>
@@ -691,6 +756,9 @@ export const DsvInputSheetView: React.FC<DsvInputSheetViewProps> = ({
       {showImportModal && onImportActivities && (
         <DsvImportModal
           state={state}
+          isPaidUser={isPaidUser}
+          freeRowLimit={freeRowLimit}
+          onOpenSubscriptionModal={onOpenSubscriptionModal}
           onImportActivities={(activities, mode) => onImportActivities(activities, mode)}
           onClose={() => setShowImportModal(false)}
         />

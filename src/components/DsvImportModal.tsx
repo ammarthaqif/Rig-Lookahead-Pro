@@ -4,6 +4,7 @@ import {
   ClipboardPaste,
   Download,
   FileSpreadsheet,
+  Lock,
   Trash2,
   Upload,
   X,
@@ -19,10 +20,14 @@ import {
   parseDurationToHours,
   parseExcelWorkbook,
 } from '../utils/excelImportUtils';
+import { FREE_DSV_ACTIVITY_LIMIT } from '../storage/offlineEntitlement';
 import { SpreadsheetPasteBox } from './SpreadsheetPasteBox';
 
 interface DsvImportModalProps {
   state: CampaignState;
+  isPaidUser?: boolean;
+  freeRowLimit?: number;
+  onOpenSubscriptionModal?: () => void;
   onImportActivities: (activities: DrillingActivity[], mode: 'append' | 'replace') => void;
   onClose: () => void;
 }
@@ -68,6 +73,9 @@ function inferRowKind(
 
 export const DsvImportModal: React.FC<DsvImportModalProps> = ({
   state,
+  isPaidUser = false,
+  freeRowLimit = FREE_DSV_ACTIVITY_LIMIT,
+  onOpenSubscriptionModal,
   onImportActivities,
   onClose,
 }) => {
@@ -304,14 +312,27 @@ export const DsvImportModal: React.FC<DsvImportModalProps> = ({
     XLSX.writeFile(wb, `DSV_Operations_Sequence_Template_${state.project.asOfDate}.xlsx`);
   };
 
+  const currentCount = state.activities.length;
+  const maxImportable = isPaidUser
+    ? Number.POSITIVE_INFINITY
+    : importMode === 'replace'
+      ? freeRowLimit
+      : Math.max(0, freeRowLimit - currentCount);
+  const selectedDraftsCount = drafts.filter((d) => d.selected && d.title.trim().length > 0).length;
+  const appendNoSlots = !isPaidUser && importMode === 'append' && currentCount >= freeRowLimit;
+  const exceedsFreeLimit = !isPaidUser && selectedDraftsCount > maxImportable;
+
   const handleConfirmImport = () => {
     const chosen = drafts.filter((d) => d.selected && d.title.trim().length > 0);
-    if (chosen.length === 0) return;
+    if (chosen.length === 0 || appendNoSlots) return;
+
+    const boundedChosen = isPaidUser ? chosen : chosen.slice(0, maxImportable);
+    if (boundedChosen.length === 0) return;
 
     const existingSorted = [...state.activities].sort((a, b) => a.orderIndex - b.orderIndex);
     const startIdx = importMode === 'append' ? existingSorted.length : 0;
 
-    const activities: DrillingActivity[] = chosen.map((d, i) => {
+    const activities: DrillingActivity[] = boundedChosen.map((d, i) => {
       const afeMin = d.rowKind === 'section' ? 0 : Math.round(d.afeHours * 60);
       const actMin = d.rowKind === 'section' ? 0 : Math.round(d.actualHours * 60);
       return {
@@ -382,6 +403,43 @@ export const DsvImportModal: React.FC<DsvImportModalProps> = ({
         </div>
 
         <div className="p-5 overflow-y-auto flex-1 space-y-4 text-xs">
+          {!isPaidUser && (
+            <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300">
+                <Lock className="w-4 h-4 shrink-0" />
+                <span>
+                  {appendNoSlots ? (
+                    <>
+                      <strong>Free Plan Limit Reached ({currentCount}/{freeRowLimit} rows):</strong>{' '}
+                      Switch import mode to &ldquo;Replace All Existing Operations&rdquo; (up to {freeRowLimit} rows) or upgrade for unlimited rows.
+                    </>
+                  ) : exceedsFreeLimit ? (
+                    <>
+                      <strong>Free Plan Cap ({freeRowLimit} rows max):</strong>{' '}
+                      {selectedDraftsCount} rows selected — only the first {maxImportable} row(s) will be imported.
+                    </>
+                  ) : (
+                    <>
+                      <strong>Free Plan Limit:</strong> DSV Input Sheet allows up to {freeRowLimit} total rows ({currentCount}/{freeRowLimit} currently used).
+                    </>
+                  )}
+                </span>
+              </div>
+              {onOpenSubscriptionModal && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenSubscriptionModal();
+                  }}
+                  className="rounded bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-amber-400 cursor-pointer shrink-0"
+                >
+                  Upgrade Plan
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Source Switcher */}
           <div className="inline-flex items-center rounded border border-slate-300 dark:border-slate-700 p-0.5 bg-slate-50 dark:bg-slate-900">
             <button
@@ -704,9 +762,9 @@ export const DsvImportModal: React.FC<DsvImportModalProps> = ({
           </button>
           <button
             type="button"
-            disabled={drafts.filter((d) => d.selected).length === 0}
+            disabled={drafts.filter((d) => d.selected).length === 0 || appendNoSlots}
             onClick={handleConfirmImport}
-            className="inline-flex items-center gap-1.5 rounded bg-amber-500 px-5 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-40 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded bg-amber-500 px-5 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
             <Upload className="w-3.5 h-3.5" />
             Import Operations &amp; Recalculate

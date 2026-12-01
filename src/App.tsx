@@ -49,6 +49,7 @@ import {
 } from './storage/firebaseSync';
 import {
   clearEntitlementCache,
+  FREE_DSV_ACTIVITY_LIMIT,
   hasActiveOfflineSubscription,
   isAdminUser,
   loadVerifiedEntitlementCache,
@@ -588,11 +589,23 @@ function DsvWorkspaceApp() {
 
   // DSV Input Sheet Handlers (automatically recalculate sequential Start Times across days)
   const handleReplaceAllActivities = (activities: DrillingActivity[], summary: string) => {
+    if (
+      !canInstallOffline &&
+      activities.length > FREE_DSV_ACTIVITY_LIMIT &&
+      activities.length > state.activities.length
+    ) {
+      setShowSubscriptionModal(true);
+      return;
+    }
     const recalculated = recalculateDsvSequence(activities);
     void commitMutation({ ...state, activities: recalculated }, 'DSV_SEQUENCE_UPDATE', summary);
   };
 
   const handleSplitActivity = (id: string, firstPartMinutes: number) => {
+    if (!canInstallOffline && state.activities.length >= FREE_DSV_ACTIVITY_LIMIT) {
+      setShowSubscriptionModal(true);
+      return;
+    }
     const recalculated = splitSequentialActivity(
       state.activities,
       id,
@@ -623,12 +636,26 @@ function DsvWorkspaceApp() {
       mode === 'replace'
         ? []
         : [...state.activities].sort((a, b) => a.orderIndex - b.orderIndex);
-    const merged = [...base, ...imported].map((a, idx) => ({ ...a, orderIndex: idx }));
+
+    let effectiveImported = imported;
+    if (!canInstallOffline) {
+      const remainingSlots =
+        mode === 'replace'
+          ? FREE_DSV_ACTIVITY_LIMIT
+          : Math.max(0, FREE_DSV_ACTIVITY_LIMIT - base.length);
+      if (remainingSlots === 0) {
+        setShowSubscriptionModal(true);
+        return;
+      }
+      effectiveImported = imported.slice(0, remainingSlots);
+    }
+
+    const merged = [...base, ...effectiveImported].map((a, idx) => ({ ...a, orderIndex: idx }));
     const recalculated = recalculateDsvSequence(merged);
     void commitMutation(
       { ...state, activities: recalculated },
       'DSV_EXCEL_CLIPBOARD_IMPORT',
-      `Imported ${imported.length} DSV operations (${mode})`
+      `Imported ${effectiveImported.length} DSV operations (${mode})`
     );
   };
 
@@ -1313,6 +1340,9 @@ function DsvWorkspaceApp() {
           <DsvInputSheetView
             state={state}
             highlightedActivityId={highlightedActivityId}
+            isPaidUser={canInstallOffline}
+            freeRowLimit={FREE_DSV_ACTIVITY_LIMIT}
+            onOpenSubscriptionModal={() => setShowSubscriptionModal(true)}
             onReplaceAllActivities={handleReplaceAllActivities}
             onImportActivities={handleImportDsvActivities}
             onPopulateSampleData={handlePopulateSampleData}
@@ -1390,6 +1420,8 @@ function DsvWorkspaceApp() {
           state={state}
           syncQueue={syncQueue}
           syncLogs={syncLogs}
+          isPaidUser={canInstallOffline}
+          onOpenSubscriptionModal={() => setShowSubscriptionModal(true)}
           onClose={() => setShowSetupModal(false)}
           onSaveRigAndProject={handleSaveRigAndProject}
           onSaveVessels={handleSaveVessels}
@@ -1398,6 +1430,10 @@ function DsvWorkspaceApp() {
           onClearAllData={handleClearAllData}
           onPopulateSampleData={handlePopulateSampleData}
           onImportStateJson={(imported) => {
+            if (!canInstallOffline) {
+              setShowSubscriptionModal(true);
+              return;
+            }
             setHorizon(imported.project.defaultHorizon);
             void commitMutation(imported, 'CAMPAIGN_IMPORT', 'Imported campaign backup JSON');
           }}

@@ -135,11 +135,12 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
             <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3.5 space-y-1.5">
               <div className="flex items-center gap-1.5 font-bold text-amber-700 dark:text-amber-300">
                 <Lock className="w-4 h-4" />
-                Paid Subscription Required for Offline App Download &amp; Install
+                Paid Subscription Required for Full Features &amp; Offline App
               </div>
               <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                Free accounts operate in online mode only. Only users with an active paid
-                subscription can download and install the offline PWA for zero-signal rig use.
+                Free accounts operate in online mode only, are capped at 30 DSV Input Sheet rows,
+                and have campaign JSON backup import/export disabled. Upgrade to a paid subscription
+                to unlock unlimited operations, backup import/export, and offline PWA installation.
               </p>
             </div>
           )}
