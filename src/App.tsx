@@ -19,6 +19,7 @@ import {
   Sun,
 } from 'lucide-react';
 import { auth, googleProvider } from './firebase';
+import firebaseConfig from '../firebase-applet-config.json';
 import { buildCleanCampaignState, buildSeedCampaignState } from './data/seedCampaign';
 import {
   createSnapshotFromState,
@@ -474,7 +475,27 @@ function DsvWorkspaceApp() {
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
       const msg = err instanceof Error ? err.message : String(err);
+
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        return;
+      }
+      if (code === 'auth/unauthorized-domain' || msg.includes('auth/unauthorized-domain')) {
+        const host =
+          typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+        setAuthError(`UNAUTHORIZED_DOMAIN:${host}`);
+        return;
+      }
+      if (code === 'auth/popup-blocked' || msg.includes('auth/popup-blocked')) {
+        setAuthError(
+          'Sign-in popup was blocked by your browser. Please allow popups for this site and try again.'
+        );
+        return;
+      }
       setAuthError(msg);
     }
   };
@@ -1127,12 +1148,31 @@ function DsvWorkspaceApp() {
 
       {/* Auth Error Notice */}
       {authError && (
-        <div className="no-print bg-rose-500/15 border-b border-rose-500/40 px-4 py-2 text-xs text-rose-400 flex items-center justify-between">
-          <span>Google Sign-In error: {authError}</span>
+        <div className="no-print bg-rose-500/15 border-b border-rose-500/40 px-4 py-2.5 text-xs text-rose-700 dark:text-rose-300 flex flex-wrap items-center justify-between gap-3">
+          {authError.startsWith('UNAUTHORIZED_DOMAIN:') ? (
+            <span>
+              Google Sign-In blocked for domain{' '}
+              <strong className="font-mono">
+                {authError.replace('UNAUTHORIZED_DOMAIN:', '')}
+              </strong>{' '}
+              (<code className="font-mono">auth/unauthorized-domain</code>). Add this hostname in{' '}
+              <a
+                href={`https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/settings`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline font-semibold hover:text-rose-900 dark:hover:text-white"
+              >
+                Firebase Console → Authentication → Settings → Authorized domains
+              </a>
+              .
+            </span>
+          ) : (
+            <span>Google Sign-In error: {authError}</span>
+          )}
           <button
             type="button"
             onClick={() => setAuthError(null)}
-            className="font-bold underline cursor-pointer"
+            className="font-bold underline cursor-pointer shrink-0"
           >
             Dismiss
           </button>
