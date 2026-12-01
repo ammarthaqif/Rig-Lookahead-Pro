@@ -15,6 +15,7 @@ import {
   Moon,
   RefreshCw,
   Settings,
+  ShieldCheck,
   Sun,
 } from 'lucide-react';
 import { auth, googleProvider } from './firebase';
@@ -43,7 +44,16 @@ import {
   publishOrUpdateSharedLookahead,
   revokeSharedLookahead,
   saveUserCampaignToCloud,
+  subscribeToOwnSubscription,
 } from './storage/firebaseSync';
+import {
+  clearEntitlementCache,
+  hasActiveOfflineSubscription,
+  isAdminUser,
+  loadVerifiedEntitlementCache,
+  saveVerifiedEntitlementCache,
+  syncOfflineServiceWorker,
+} from './storage/offlineEntitlement';
 import {
   CampaignState,
   Contractor,
@@ -59,6 +69,7 @@ import {
   RigDetails,
   SyncLogEntry,
   SyncQueueItem,
+  UserSubscription,
   Vessel,
   VesselMovement,
   VesselMovementStatus,
@@ -77,8 +88,10 @@ import { CampaignSetupModal } from './components/CampaignSetupModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { ShareBoardModal } from './components/ShareBoardModal';
 import { SharedBoardViewer } from './components/SharedBoardViewer';
+import { SubscriptionModal } from './components/SubscriptionModal';
+import { AdminDashboardView } from './components/AdminDashboardView';
 
-type MainTab = 'board' | 'dsv' | 'logistics';
+type MainTab = 'board' | 'dsv' | 'logistics' | 'admin';
 
 function getShareCodeFromUrl(): string | null {
   if (typeof window === 'undefined') return null;
@@ -89,9 +102,9 @@ function getShareCodeFromUrl(): string | null {
 
 function isDummySeedCampaign(s: CampaignState): boolean {
   return (
-    s.rig.wellId === 'Bokor-E 504' &&
-    s.rig.rigName === 'Rig PVD VI' &&
-    s.rig.operatorName === 'PETRONAS'
+    s.rig.wellId === 'Kestrel-B 204' &&
+    s.rig.rigName === 'Rig Vanguard IV' &&
+    s.rig.operatorName === 'Apex Offshore Energy'
   );
 }
 
@@ -111,10 +124,12 @@ function DsvWorkspaceApp() {
   const [showSetupModal, setShowSetupModal] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
 
-  // Firebase Auth & Live Share State
+  // Firebase Auth, Licensing & Live Share State
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [subscription, setSubscription] = useState<UserSubscription | null>(null);
+  const [showSubscriptionModal, setShowSubscriptionModal] = useState(false);
   const [activeShareCode, setActiveShareCode] = useState<string | null>(null);
   const [isPublishingShare, setIsPublishingShare] = useState(false);
   const [pendingCloudMerge, setPendingCloudMerge] = useState<{
@@ -143,14 +158,45 @@ function DsvWorkspaceApp() {
     else root.classList.remove('dark');
   }, [isDark]);
 
-  // Listen to Firebase Auth state changes
+  const isAdmin = isAdminUser(user);
+  const canInstallOffline = hasActiveOfflineSubscription(subscription, user);
+
+  // Listen to Firebase Auth state changes & hydrate cached offline entitlement
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
       setAuthReady(true);
+      if (firebaseUser) {
+        setSubscription(loadVerifiedEntitlementCache(firebaseUser.uid));
+      } else {
+        setSubscription(null);
+        setActiveTab((curr) => (curr === 'admin' ? 'board' : curr));
+      }
     });
     return () => unsub();
   }, []);
+
+  // Live subscription listener from Firestore when online
+  useEffect(() => {
+    if (!authReady || !user || !effectiveOnline) return;
+    const unsub = subscribeToOwnSubscription(
+      user.uid,
+      (sub) => {
+        setSubscription(sub);
+        saveVerifiedEntitlementCache(user, sub);
+      },
+      () => {
+        // Keep cached entitlement if transient connection issue
+      }
+    );
+    return () => unsub();
+  }, [authReady, user, effectiveOnline]);
+
+  // Gate Service Worker & offline caching strictly on active paid subscription (or admin)
+  useEffect(() => {
+    if (!authReady) return;
+    void syncOfflineServiceWorker(canInstallOffline);
+  }, [authReady, canInstallOffline]);
 
   // Initial load from IndexedDB + automatic v2 migration + midnight auto-advance
   useEffect(() => {
@@ -435,7 +481,11 @@ function DsvWorkspaceApp() {
 
   const handleSignOut = async () => {
     setAuthError(null);
+    const prevUid = user?.uid;
     await signOut(auth);
+    clearEntitlementCache(prevUid);
+    setSubscription(null);
+    setActiveTab((curr) => (curr === 'admin' ? 'board' : curr));
     setActiveShareCode(null);
     setPendingCloudMerge(null);
     const clean = buildCleanCampaignState();
@@ -573,7 +623,7 @@ function DsvWorkspaceApp() {
     void commitMutation(
       sample,
       'CAMPAIGN_POPULATE_SAMPLE',
-      'Populated sample Bokor-E 504 / Rig PVD VI campaign'
+      'Populated sample Kestrel-B 204 / Rig Vanguard IV campaign'
     );
   };
 
@@ -832,9 +882,9 @@ function DsvWorkspaceApp() {
       routeGroup:
         entry.routeGroup ||
         (entry.transportMode === 'Chopper'
-          ? 'Chopper via Miri Helibase'
+          ? 'Chopper via Harbor Helibase'
           : entry.transportMode === 'FCB'
-            ? 'FCB via MPACCT'
+            ? 'FCB via Terminal-A'
             : 'Vessel Transfer'),
       groupTone:
         entry.groupTone ||
@@ -944,6 +994,7 @@ function DsvWorkspaceApp() {
     { id: 'board', label: 'Lookahead Board' },
     { id: 'dsv', label: 'DSV Input Sheet' },
     { id: 'logistics', label: 'Logistics & Imports' },
+    ...(isAdmin ? [{ id: 'admin' as MainTab, label: 'Admin Licensing' }] : []),
   ];
 
   return (
@@ -964,12 +1015,13 @@ function DsvWorkspaceApp() {
               key={item.id}
               type="button"
               onClick={() => setActiveTab(item.id)}
-              className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === item.id
                   ? 'border-amber-500 text-slate-950 dark:text-amber-400'
                   : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
+              {item.id === 'admin' && <ShieldCheck className="w-3.5 h-3.5 text-amber-500" />}
               {item.label}
             </button>
           ))}
@@ -1188,7 +1240,10 @@ function DsvWorkspaceApp() {
             )}
           </div>
 
-          <PWAInstallButton />
+          <PWAInstallButton
+            canInstallOffline={canInstallOffline}
+            onOpenSubscriptionModal={() => setShowSubscriptionModal(true)}
+          />
         </div>
       </div>
 
@@ -1248,6 +1303,10 @@ function DsvWorkspaceApp() {
             onDeleteVesselMovement={handleDeleteVesselMovement}
           />
         )}
+
+        {activeTab === 'admin' && isAdmin && user && (
+          <AdminDashboardView adminUser={user} isOnline={effectiveOnline} />
+        )}
       </main>
 
       {/* Clean Attribution Footer */}
@@ -1267,6 +1326,21 @@ function DsvWorkspaceApp() {
           onPublishOrRefresh={handlePublishOrRefreshShare}
           onRevokeShare={handleRevokeShare}
           onClose={() => setShowShareModal(false)}
+        />
+      )}
+
+      {/* Subscription & Offline Licensing Modal */}
+      {showSubscriptionModal && (
+        <SubscriptionModal
+          user={user}
+          subscription={subscription}
+          isOnline={effectiveOnline}
+          onSignInGoogle={() => void handleSignInGoogle()}
+          onSubscriptionActivated={(sub) => {
+            setSubscription(sub);
+            if (user) saveVerifiedEntitlementCache(user, sub);
+          }}
+          onClose={() => setShowSubscriptionModal(false)}
         />
       )}
 

@@ -273,7 +273,7 @@ export const DsvImportModal: React.FC<DsvImportModalProps> = ({
         'ILT Time': 0,
         NPT: 0,
         OFFLINE: 'Prepare 9 5/8" casing tally',
-        'Comment / Equipment Requirement': 'SLB BHA Basket on deck',
+        'Comment / Equipment Requirement': 'Meridian BHA Basket on deck',
       },
       {
         'Row Type': 'Operation',
@@ -283,8 +283,8 @@ export const DsvImportModal: React.FC<DsvImportModalProps> = ({
         'ACT / EST': 'EST',
         'ILT Time': 0,
         NPT: 0,
-        OFFLINE: 'Load cement bulk tanks on SK Prime',
-        'Comment / Equipment Requirement': 'Call-out 9 5/8" casing via SK Pioneer',
+        OFFLINE: 'Load cement bulk tanks on Ocean Crest',
+        'Comment / Equipment Requirement': 'Call-out 9 5/8" casing via Ocean Pioneer',
       },
       {
         'Row Type': 'Weather',

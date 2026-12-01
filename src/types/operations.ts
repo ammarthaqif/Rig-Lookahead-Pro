@@ -179,7 +179,7 @@ export interface DailyVesselPlacement {
   date: string; // YYYY-MM-DD
   vesselId?: string;
   vesselName: string;
-  statusText: string; // e.g. "SK Pioneer @ PVD VI" or "SK Pioneer >> PVD VI"
+  statusText: string; // e.g. "Ocean Pioneer @ Vanguard IV" or "Ocean Pioneer >> Vanguard IV"
   tone: 'cyan' | 'yellow' | 'green' | 'neutral';
 }
 
@@ -208,7 +208,7 @@ export interface PobMovement {
   mobCount: number;   // ON
   demobCount: number; // OFF
   transportMode: TransportMode;
-  routeGroup: string; // e.g., "FCB via MPACCT", "Chopper via Miri Helibase", "Ex Stride (Floatel)"
+  routeGroup: string; // e.g., "FCB via Terminal-A", "Chopper via Harbor Helibase", "Aurora Carrier (Floatel)"
   groupTone: CrewGroupTone;
   flightOrVesselRef: string;
   notes: string;
@@ -288,4 +288,70 @@ export interface SharedLookaheadPayload {
   isActive: boolean;
   clientUpdatedAt: string;
 }
+
+export type SubscriptionPlan =
+  | 'free'
+  | 'pro_monthly'
+  | 'pro_annual'
+  | 'rig_enterprise';
+
+export type SubscriptionStatus =
+  | 'active'
+  | 'trial'
+  | 'expired'
+  | 'suspended'
+  | 'inactive';
+
+export type LicenseKeyStatus = 'unused' | 'redeemed' | 'revoked';
+
+export interface UserProfileRecord {
+  uid: string;
+  email: string;
+  displayName: string;
+  photoURL?: string;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface UserSubscription {
+  uid: string;
+  email: string;
+  displayName: string;
+  plan: SubscriptionPlan;
+  status: SubscriptionStatus;
+  offlineEnabled: boolean;
+  licenseKey: string;
+  maxRigs: number;
+  expiresAt: string | null;
+  notes: string;
+  updatedBy: string;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface LicenseKeyRecord {
+  code: string;
+  plan: Exclude<SubscriptionPlan, 'free'>;
+  durationDays: number;
+  maxRigs: number;
+  status: LicenseKeyStatus;
+  issuedToEmail: string;
+  redeemedByUid: string;
+  redeemedByEmail: string;
+  redeemedAt: string | null;
+  notes: string;
+  createdBy: string;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface AdminUserDirectoryEntry {
+  uid: string;
+  email: string;
+  displayName: string;
+  photoURL?: string;
+  profileCreatedAt?: string | null;
+  subscription: UserSubscription | null;
+}
+
 

@@ -45,17 +45,17 @@ interface ParsedCrewDraft {
 function inferGroupTone(routeGroup: string, mode: TransportMode): CrewGroupTone {
   const low = routeGroup.toLowerCase();
   if (low.includes('final') || low.includes('demob')) return 'red';
-  if (low.includes('stride') || low.includes('floatel') || low.includes('ahts')) return 'cyan';
-  if (mode === 'Chopper' || low.includes('chopper') || low.includes('miri')) return 'blue';
+  if (low.includes('aurora') || low.includes('floatel') || low.includes('ahts')) return 'cyan';
+  if (mode === 'Chopper' || low.includes('chopper') || low.includes('harbor')) return 'blue';
   return 'green';
 }
 
 function inferTransportMode(rawMode: string, routeGroup: string): TransportMode {
   const combined = `${rawMode} ${routeGroup}`.toLowerCase();
-  if (combined.includes('chop') || combined.includes('heli') || combined.includes('s92')) {
+  if (combined.includes('chop') || combined.includes('heli')) {
     return 'Chopper';
   }
-  if (combined.includes('fcb') || combined.includes('mpacct') || combined.includes('crew boat')) {
+  if (combined.includes('fcb') || combined.includes('terminal-a') || combined.includes('crew boat')) {
     return 'FCB';
   }
   return 'Vessel/Other';
@@ -110,9 +110,9 @@ export const CrewImportTab: React.FC<CrewImportTabProps> = ({
         const routeGroup =
           routeGroupRaw ||
           (transportMode === 'Chopper'
-            ? 'Chopper via Miri Helibase'
+            ? 'Chopper via Harbor Helibase'
             : transportMode === 'FCB'
-              ? 'FCB via MPACCT'
+              ? 'FCB via Terminal-A'
               : 'Vessel Transfer');
         const company = mapping.company ? String(r[mapping.company] ?? '').trim() : '';
         const role = mapping.role ? String(r[mapping.role] ?? '').trim() : '';
@@ -209,42 +209,42 @@ export const CrewImportTab: React.FC<CrewImportTabProps> = ({
       {
         Date: asOf,
         'Transport Mode': 'FCB',
-        'Route Group': 'FCB via MPACCT',
-        Company: 'PCSB',
-        'Crew / Role / Pax': 'PCSB Marine Captains',
+        'Route Group': 'FCB via Terminal-A',
+        Company: 'AOE',
+        'Crew / Role / Pax': 'AOE Marine Captains',
         ON: 2,
         OFF: 0,
-        'Flight / Vessel Ref': 'FCB WaveRunner',
+        'Flight / Vessel Ref': 'FCB Swift-1',
       },
       {
         Date: asOf,
         'Transport Mode': 'FCB',
-        'Route Group': 'FCB via MPACCT',
-        Company: 'SLB',
-        'Crew / Role / Pax': 'SLB Completions Crew',
+        'Route Group': 'FCB via Terminal-A',
+        Company: 'Meridian',
+        'Crew / Role / Pax': 'Meridian Completions Crew',
         ON: 0,
         OFF: 4,
-        'Flight / Vessel Ref': 'FCB WaveRunner',
+        'Flight / Vessel Ref': 'FCB Swift-1',
       },
       {
         Date: addDaysISO(asOf, 3),
         'Transport Mode': 'Chopper',
-        'Route Group': 'Chopper via Miri Helibase',
-        Company: 'PVD',
-        'Crew / Role / Pax': 'PVD Drilling Crew + Bayong',
+        'Route Group': 'Chopper via Harbor Helibase',
+        Company: 'VOD',
+        'Crew / Role / Pax': 'VOD Drilling Crew + Alpha Deck Crew',
         ON: 6,
         OFF: 6,
-        'Flight / Vessel Ref': 'S92-FLT-104',
+        'Flight / Vessel Ref': 'HELI-104',
       },
       {
         Date: addDaysISO(asOf, 3),
         'Transport Mode': 'Chopper',
-        'Route Group': 'Chopper via Miri Helibase',
-        Company: 'Sodexo',
-        'Crew / Role / Pax': 'Sodexo Catering Crew',
+        'Route Group': 'Chopper via Harbor Helibase',
+        Company: 'Seaview',
+        'Crew / Role / Pax': 'Seaview Catering Crew',
         ON: 5,
         OFF: 5,
-        'Flight / Vessel Ref': 'S92-FLT-104',
+        'Flight / Vessel Ref': 'HELI-104',
       },
     ];
     const ws = XLSX.utils.json_to_sheet(sampleRows);
@@ -268,7 +268,7 @@ export const CrewImportTab: React.FC<CrewImportTabProps> = ({
           d.contractorName.toLowerCase().includes(name.split(' ')[0])
         )?.[1] ||
         state.contractors[0]?.id ||
-        'c-pcsb';
+        'c-aoe';
 
       return {
         id: `pob-xls-${Date.now().toString(36)}-${i}`,

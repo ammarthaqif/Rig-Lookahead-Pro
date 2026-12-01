@@ -12,11 +12,21 @@ service cloud.firestore {
     }
 
     function isVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string;
+    }
+
+    function userEmailLower() {
+      return request.auth.token.email.lower();
     }
 
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerified() && userEmailLower() == 'ammarthaqif.ar@gmail.com';
     }
 
     function incoming() {
@@ -33,6 +43,10 @@ service cloud.firestore {
 
     function isValidShortCode(code) {
       return code is string && code.size() >= 5 && code.size() <= 12 && code.matches('^[a-zA-Z0-9]+$');
+    }
+
+    function isValidLicenseCode(code) {
+      return code is string && code.size() >= 6 && code.size() <= 32 && code.matches('^[A-Z0-9\\-]+$');
     }
 
     function isMapList(val, maxLen) {
@@ -121,10 +135,109 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    // Private User Profile (PII strictly restricted to owner)
+    function isValidSubscription(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'plan', 'status', 'offlineEnabled',
+          'licenseKey', 'maxRigs', 'expiresAt', 'notes', 'updatedBy',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'plan', 'status', 'offlineEnabled',
+          'licenseKey', 'maxRigs', 'expiresAt', 'notes', 'updatedBy',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == userId
+        && data.email is string
+        && data.email.size() <= 254
+        && data.displayName is string
+        && data.displayName.size() <= 120
+        && data.plan in ['free', 'pro_monthly', 'pro_annual', 'rig_enterprise']
+        && data.status in ['active', 'trial', 'expired', 'suspended', 'inactive']
+        && data.offlineEnabled is bool
+        && data.licenseKey is string
+        && data.licenseKey.size() <= 32
+        && data.maxRigs is number
+        && data.maxRigs >= 1
+        && data.maxRigs <= 100
+        && (data.expiresAt == null || data.expiresAt is timestamp)
+        && data.notes is string
+        && data.notes.size() <= 500
+        && data.updatedBy is string
+        && data.updatedBy.size() <= 254
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLicense(data, licenseCode) {
+      return data.keys().hasAll([
+          'code', 'plan', 'durationDays', 'maxRigs', 'status', 'issuedToEmail',
+          'redeemedByUid', 'redeemedByEmail', 'redeemedAt', 'notes', 'createdBy',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'code', 'plan', 'durationDays', 'maxRigs', 'status', 'issuedToEmail',
+          'redeemedByUid', 'redeemedByEmail', 'redeemedAt', 'notes', 'createdBy',
+          'createdAt', 'updatedAt'
+        ])
+        && data.code is string
+        && data.code == licenseCode
+        && data.plan in ['pro_monthly', 'pro_annual', 'rig_enterprise']
+        && data.durationDays is number
+        && data.durationDays >= 0
+        && data.durationDays <= 3650
+        && data.maxRigs is number
+        && data.maxRigs >= 1
+        && data.maxRigs <= 100
+        && data.status in ['unused', 'redeemed', 'revoked']
+        && data.issuedToEmail is string
+        && data.issuedToEmail.size() <= 254
+        && data.redeemedByUid is string
+        && data.redeemedByUid.size() <= 128
+        && data.redeemedByEmail is string
+        && data.redeemedByEmail.size() <= 254
+        && (data.redeemedAt == null || data.redeemedAt is timestamp)
+        && data.notes is string
+        && data.notes.size() <= 500
+        && data.createdBy is string
+        && data.createdBy.size() <= 254
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isRedeemingValidLicense(userId) {
+      let licCode = incoming().licenseKey;
+      let licPath = /databases/$(database)/documents/licenses/$(licCode);
+      return isVerified()
+        && isOwner(userId)
+        && incoming().uid == request.auth.uid
+        && isValidLicenseCode(licCode)
+        && incoming().status == 'active'
+        && incoming().offlineEnabled == true
+        && incoming().updatedBy == userEmailLower()
+        && exists(licPath)
+        && get(licPath).data.status == 'unused'
+        && (get(licPath).data.issuedToEmail == '' || get(licPath).data.issuedToEmail.lower() == userEmailLower())
+        && incoming().plan == get(licPath).data.plan
+        && incoming().maxRigs == get(licPath).data.maxRigs
+        && (
+          (get(licPath).data.durationDays == 0 && incoming().expiresAt == null)
+          || (
+            get(licPath).data.durationDays > 0
+            && incoming().expiresAt is timestamp
+            && incoming().expiresAt <= request.time + duration.value(get(licPath).data.durationDays, 'd') + duration.value(120, 's')
+            && incoming().expiresAt >= request.time + duration.value(get(licPath).data.durationDays, 'd') - duration.value(120, 's')
+          )
+        )
+        && existsAfter(licPath)
+        && getAfter(licPath).data.status == 'redeemed'
+        && getAfter(licPath).data.redeemedByUid == request.auth.uid;
+    }
+
+    // Private User Profile (PII strictly restricted to owner or verified Admin)
     match /users/{userId} {
-      allow get: if isValidId(userId) && isOwner(userId);
-      allow list: if false;
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
       allow create: if isVerified()
         && isValidId(userId)
         && isOwner(userId)
@@ -139,7 +252,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'photoURL', 'updatedAt']);
-      allow delete: if isVerified() && isValidId(userId) && isOwner(userId);
+      allow delete: if isVerified() && isValidId(userId) && (isOwner(userId) || isAdmin());
 
       // Private Campaign Storage per Authenticated DSV
       match /campaigns/{campaignId} {
@@ -174,6 +287,89 @@ service cloud.firestore {
           && isOwner(userId)
           && existing().ownerUid == request.auth.uid;
       }
+    }
+
+    // Subscription & Offline Install Entitlements (Admin-controlled or Atomic License Redemption)
+    match /subscriptions/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isValidSubscription(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (incoming().notes == '' && isRedeemingValidLicense(userId))
+        );
+      allow update: if isValidId(userId)
+        && isValidSubscription(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'email', 'displayName', 'plan', 'status', 'offlineEnabled',
+            'licenseKey', 'maxRigs', 'expiresAt', 'notes', 'updatedBy', 'updatedAt'
+          ]))
+          || (
+            isRedeemingValidLicense(userId)
+            && incoming().notes == existing().notes
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'email', 'displayName', 'plan', 'status', 'offlineEnabled',
+              'licenseKey', 'maxRigs', 'expiresAt', 'updatedBy', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // Redeemable License Keys (Admin-issued; users can atomically redeem unused keys)
+    match /licenses/{licenseCode} {
+      allow get: if isValidLicenseCode(licenseCode) && (
+        isAdmin()
+        || (
+          isVerified()
+          && existing().status == 'unused'
+          && (existing().issuedToEmail == '' || existing().issuedToEmail.lower() == userEmailLower())
+        )
+      );
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidLicenseCode(licenseCode)
+        && isValidLicense(incoming(), licenseCode)
+        && incoming().status == 'unused'
+        && incoming().redeemedByUid == ''
+        && incoming().redeemedByEmail == ''
+        && incoming().redeemedAt == null
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidLicenseCode(licenseCode)
+        && isValidLicense(incoming(), licenseCode)
+        && incoming().code == existing().code
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'plan', 'durationDays', 'maxRigs', 'status', 'issuedToEmail',
+            'redeemedByUid', 'redeemedByEmail', 'redeemedAt', 'notes', 'updatedAt'
+          ]))
+          || (
+            isVerified()
+            && existing().status == 'unused'
+            && (existing().issuedToEmail == '' || existing().issuedToEmail.lower() == userEmailLower())
+            && incoming().status == 'redeemed'
+            && incoming().redeemedByUid == request.auth.uid
+            && incoming().redeemedByEmail == userEmailLower()
+            && incoming().redeemedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'redeemedByUid', 'redeemedByEmail', 'redeemedAt', 'updatedAt'
+            ])
+            && existsAfter(/databases/$(database)/documents/subscriptions/$(request.auth.uid))
+            && getAfter(/databases/$(database)/documents/subscriptions/$(request.auth.uid)).data.licenseKey == licenseCode
+          )
+        );
+      allow delete: if isValidLicenseCode(licenseCode) && isAdmin();
     }
 
     // Public Read-Only Live Share Lookahead Boards (No login required to read via exact shortCode)

@@ -225,22 +225,22 @@ export const LogisticsAndLoadoutView: React.FC<LogisticsAndLoadoutViewProps> = (
     const sample = [
       {
         Date: asOf,
-        Vessel: 'SK Pioneer',
-        Status: 'SK Pioneer @ ASB (discharge)',
+        Vessel: 'Ocean Pioneer',
+        Status: 'Ocean Pioneer @ Northport (discharge)',
         Tone: 'yellow',
         Weather: 'Marginal-Bad',
       },
       {
         Date: addDaysISO(asOf, 1),
-        Vessel: 'SK Pioneer',
-        Status: 'SK Pioneer >> Rig',
+        Vessel: 'Ocean Pioneer',
+        Status: 'Ocean Pioneer >> Rig',
         Tone: 'yellow',
         Weather: 'Marginal',
       },
       {
         Date: addDaysISO(asOf, 2),
-        Vessel: 'SK Prime',
-        Status: 'SK Prime @ Rig',
+        Vessel: 'Ocean Crest',
+        Status: 'Ocean Crest @ Rig',
         Tone: 'green',
         Weather: 'Good',
       },
@@ -632,7 +632,7 @@ export const LogisticsAndLoadoutView: React.FC<LogisticsAndLoadoutViewProps> = (
                   type="text"
                   value={trContractor}
                   onChange={(e) => setTrContractor(e.target.value)}
-                  placeholder="Contractor (e.g., SLB / EXPRO)"
+                  placeholder="Contractor (e.g., Meridian / Vertex)"
                   className="w-full rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2 py-1.5"
                 />
                 <div className="flex gap-2">
@@ -658,7 +658,11 @@ export const LogisticsAndLoadoutView: React.FC<LogisticsAndLoadoutViewProps> = (
                         leadTimeDays: 1,
                         whereabouts: trDirection === 'FROM_RIG' ? 'On Rig Deck' : 'Onboard Vessel',
                         readinessStatus: 'Called Out',
-                        bannerTone: trVessel.toLowerCase().includes('stride') ? 'blue' : 'green',
+                        bannerTone:
+                          trVessel.toLowerCase().includes('aurora') ||
+                          trVessel.toLowerCase().includes('floatel')
+                            ? 'blue'
+                            : 'green',
                       });
                       setTrDesc('');
                     }}
@@ -726,7 +730,7 @@ export const LogisticsAndLoadoutView: React.FC<LogisticsAndLoadoutViewProps> = (
                     type="text"
                     value={vpStatusText}
                     onChange={(e) => setVpStatusText(e.target.value)}
-                    placeholder="e.g., SK Pioneer >> PVD VI"
+                    placeholder="e.g., Ocean Pioneer >> Vanguard IV"
                     className="flex-1 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2 py-1.5"
                   />
                   <button

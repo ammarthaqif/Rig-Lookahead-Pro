@@ -166,18 +166,18 @@ export const CampaignSetupModal: React.FC<CampaignSetupModalProps> = ({
       fileName = 'vessels-master-sample.xlsx';
       sampleRows = [
         {
-          'Vessel Name': 'SK Pioneer',
+          'Vessel Name': 'Ocean Pioneer',
           Type: 'PSV',
           Status: 'On Location',
-          'Home Base': 'Kemaman Supply Base',
+          'Home Base': 'Northport Supply Base',
           'Deck Capacity (MT)': 1200,
           Notes: 'Primary supply run',
         },
         {
-          'Vessel Name': 'Ex Stride',
+          'Vessel Name': 'Aurora Carrier',
           Type: 'AHTS',
           Status: 'At Base',
-          'Home Base': 'Labuan Base',
+          'Home Base': 'Northport Base',
           'Deck Capacity (MT)': 900,
           Notes: 'Rig move support',
         },
@@ -187,16 +187,16 @@ export const CampaignSetupModal: React.FC<CampaignSetupModalProps> = ({
       fileName = 'contractors-master-sample.xlsx';
       sampleRows = [
         {
-          Company: 'SLB Directional',
+          Company: 'Meridian Directional',
           Discipline: 'Directional Drilling & MWD/LWD',
-          'Focal Contact': 'Ahmad Fauzi',
-          'Phone / Email': '+60 12-345 6789',
+          'Focal Contact': 'Liam Brooks',
+          'Phone / Email': 'liam.brooks@example.com',
         },
         {
-          Company: 'Baker Hughes',
+          Company: 'AFC Fluids & Cementing',
           Discipline: 'Mud Engineering & Solid Control',
-          'Focal Contact': 'Daniel Lim',
-          'Phone / Email': 'daniel.lim@example.com',
+          'Focal Contact': 'Noah Grant',
+          'Phone / Email': 'noah.grant@example.com',
         },
       ];
     } else {
@@ -210,9 +210,9 @@ export const CampaignSetupModal: React.FC<CampaignSetupModalProps> = ({
           Unit: 'Set',
           Qty: 2,
           'Lead Time (Days)': 3,
-          'Loadout Base': 'Kemaman Supply Base',
+          'Loadout Base': 'Northport Supply Base',
           Whereabouts: 'Supply Base',
-          Contractor: 'SLB Directional',
+          Contractor: 'Meridian Directional',
           Notes: 'Verify stabilizer gauge',
         },
         {
@@ -222,9 +222,9 @@ export const CampaignSetupModal: React.FC<CampaignSetupModalProps> = ({
           Unit: 'Joints',
           Qty: 140,
           'Lead Time (Days)': 4,
-          'Loadout Base': 'Kemaman Supply Base',
+          'Loadout Base': 'Northport Supply Base',
           Whereabouts: 'Quayside / Loadout Yard',
-          Contractor: 'Tubular Services',
+          Contractor: 'Trident Tubular Services',
           Notes: 'Drifted & tallied',
         },
       ];
@@ -373,7 +373,7 @@ export const CampaignSetupModal: React.FC<CampaignSetupModalProps> = ({
           unit: String((colUnit ? r[colUnit] : '') || 'Each').trim(),
           quantityOnHand: Number.isFinite(qtyRaw) && qtyRaw > 0 ? qtyRaw : 1,
           leadTimeDays: Number.isFinite(leadRaw) && leadRaw >= 0 ? leadRaw : 3,
-          loadoutBase: String((colBase ? r[colBase] : '') || 'Kemaman Supply Base').trim(),
+          loadoutBase: String((colBase ? r[colBase] : '') || 'Northport Supply Base').trim(),
           whereabouts: normalizeEquipmentWhereabouts(colWhere ? r[colWhere] : 'Supply Base'),
           notes: colNotes ? String(r[colNotes] ?? '').trim() : '',
         };
@@ -1121,7 +1121,7 @@ export const CampaignSetupModal: React.FC<CampaignSetupModalProps> = ({
                           unit: 'Each',
                           quantityOnHand: 1,
                           leadTimeDays: 3,
-                          loadoutBase: 'Kemaman Supply Base',
+                          loadoutBase: 'Northport Supply Base',
                           whereabouts: 'Supply Base',
                           notes: '',
                         },
@@ -1298,7 +1298,7 @@ export const CampaignSetupModal: React.FC<CampaignSetupModalProps> = ({
                   className="inline-flex items-center gap-1.5 rounded border border-sky-400/50 bg-sky-500/10 px-3 py-2 font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-500/20 cursor-pointer"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  Populate Sample Campaign (Bokor-E 504)
+                  Populate Sample Campaign (Kestrel-B 204)
                 </button>
               </div>
               {importError && <p className="text-rose-600">{importError}</p>}

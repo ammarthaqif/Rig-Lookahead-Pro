@@ -29,10 +29,10 @@ interface BoardCellEditModalProps {
 }
 
 const DEFAULT_ROUTE_GROUPS = [
-  'FCB via MPACCT',
-  'Chopper via Miri Helibase',
-  'Ex Stride (Floatel)',
-  'FCB via MPACCT - Final Demob',
+  'FCB via Terminal-A',
+  'Chopper via Harbor Helibase',
+  'Aurora Carrier (Floatel)',
+  'FCB via Terminal-A - Final Demob',
 ];
 
 export const BoardCellEditModal: React.FC<BoardCellEditModalProps> = ({
@@ -85,7 +85,7 @@ export const BoardCellEditModal: React.FC<BoardCellEditModalProps> = ({
 
   const addEquipRow = () => {
     const dir = mode === 'FROM_RIG' ? 'FROM_RIG' : 'TO_RIG';
-    const defaultVessel = state.vessels[0]?.name || 'SK Pioneer';
+    const defaultVessel = state.vessels[0]?.name || 'Ocean Pioneer';
     setEquipItems((prev) => [
       ...prev,
       {
@@ -107,7 +107,7 @@ export const BoardCellEditModal: React.FC<BoardCellEditModalProps> = ({
   };
 
   const addVesselRow = () => {
-    const defaultVessel = state.vessels[0]?.name || 'SK Pioneer';
+    const defaultVessel = state.vessels[0]?.name || 'Ocean Pioneer';
     setVesselItems((prev) => [
       ...prev,
       {
@@ -132,7 +132,7 @@ export const BoardCellEditModal: React.FC<BoardCellEditModalProps> = ({
         mobCount: 0,
         demobCount: 0,
         transportMode: 'FCB',
-        routeGroup: 'FCB via MPACCT',
+        routeGroup: 'FCB via Terminal-A',
         groupTone: 'green',
         flightOrVesselRef: '',
         notes: '',
@@ -312,7 +312,7 @@ export const BoardCellEditModal: React.FC<BoardCellEditModalProps> = ({
                                 )
                               )
                             }
-                            placeholder="e.g. SK Pioneer, SK Prime, Ex Stride"
+                            placeholder="e.g. Ocean Pioneer, Ocean Crest, Aurora Carrier"
                             className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs"
                           />
                         </div>
@@ -330,7 +330,7 @@ export const BoardCellEditModal: React.FC<BoardCellEditModalProps> = ({
                                 )
                               )
                             }
-                            placeholder="e.g. SLB / Supply Base"
+                            placeholder="e.g. Meridian / Supply Base"
                             className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs"
                           />
                         </div>
@@ -395,7 +395,7 @@ export const BoardCellEditModal: React.FC<BoardCellEditModalProps> = ({
                             )
                           )
                         }
-                        placeholder="e.g. SK Pioneer @ PVD VI"
+                        placeholder="e.g. Ocean Pioneer @ Vanguard IV"
                         className="flex-1 min-w-[200px] rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs"
                       />
                       <select
@@ -477,7 +477,7 @@ export const BoardCellEditModal: React.FC<BoardCellEditModalProps> = ({
                               )
                             )
                           }
-                          placeholder="FCB via MPACCT"
+                          placeholder="FCB via Terminal-A"
                           className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1 text-xs"
                         />
                       </div>
@@ -526,7 +526,7 @@ export const BoardCellEditModal: React.FC<BoardCellEditModalProps> = ({
                               )
                             )
                           }
-                          placeholder="e.g. SLB Completions"
+                          placeholder="e.g. Meridian Completions"
                           className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1 text-xs"
                         />
                       </div>

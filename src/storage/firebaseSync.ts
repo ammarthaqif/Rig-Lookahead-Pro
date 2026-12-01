@@ -1,18 +1,30 @@
 import { User } from 'firebase/auth';
 import {
+  collection,
+  deleteDoc,
   doc,
   getDoc,
+  getDocs,
   onSnapshot,
+  runTransaction,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
   writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
+  AdminUserDirectoryEntry,
   CampaignState,
+  LicenseKeyRecord,
+  LicenseKeyStatus,
   LookaheadHorizon,
   SharedLookaheadPayload,
+  SubscriptionPlan,
+  SubscriptionStatus,
+  UserProfileRecord,
+  UserSubscription,
 } from '../types/operations';
 
 const ACTIVE_CAMPAIGN_DOC_ID = 'active';
@@ -351,3 +363,406 @@ export function subscribeToSharedLookahead(
     }
   );
 }
+
+function toIsoOrNull(val: unknown): string | null {
+  if (val === null || val === undefined) return null;
+  if (typeof (val as { toDate?: () => Date }).toDate === 'function') {
+    return (val as { toDate: () => Date }).toDate().toISOString();
+  }
+  if (typeof val === 'string' && val.trim().length > 0) return val;
+  return null;
+}
+
+function mapDocToSubscription(uid: string, data: Record<string, unknown>): UserSubscription {
+  return {
+    uid: typeof data.uid === 'string' ? data.uid : uid,
+    email: typeof data.email === 'string' ? data.email : '',
+    displayName: typeof data.displayName === 'string' ? data.displayName : '',
+    plan: (data.plan as SubscriptionPlan) || 'free',
+    status: (data.status as SubscriptionStatus) || 'inactive',
+    offlineEnabled: Boolean(data.offlineEnabled),
+    licenseKey: typeof data.licenseKey === 'string' ? data.licenseKey : '',
+    maxRigs: typeof data.maxRigs === 'number' ? data.maxRigs : 1,
+    expiresAt: toIsoOrNull(data.expiresAt),
+    notes: typeof data.notes === 'string' ? data.notes : '',
+    updatedBy: typeof data.updatedBy === 'string' ? data.updatedBy : '',
+    createdAt: toIsoOrNull(data.createdAt),
+    updatedAt: toIsoOrNull(data.updatedAt),
+  };
+}
+
+function mapDocToLicense(code: string, data: Record<string, unknown>): LicenseKeyRecord {
+  return {
+    code: typeof data.code === 'string' ? data.code : code,
+    plan: (data.plan as Exclude<SubscriptionPlan, 'free'>) || 'pro_monthly',
+    durationDays: typeof data.durationDays === 'number' ? data.durationDays : 30,
+    maxRigs: typeof data.maxRigs === 'number' ? data.maxRigs : 1,
+    status: (data.status as LicenseKeyStatus) || 'unused',
+    issuedToEmail: typeof data.issuedToEmail === 'string' ? data.issuedToEmail : '',
+    redeemedByUid: typeof data.redeemedByUid === 'string' ? data.redeemedByUid : '',
+    redeemedByEmail: typeof data.redeemedByEmail === 'string' ? data.redeemedByEmail : '',
+    redeemedAt: toIsoOrNull(data.redeemedAt),
+    notes: typeof data.notes === 'string' ? data.notes : '',
+    createdBy: typeof data.createdBy === 'string' ? data.createdBy : '',
+    createdAt: toIsoOrNull(data.createdAt),
+    updatedAt: toIsoOrNull(data.updatedAt),
+  };
+}
+
+export function subscribeToOwnSubscription(
+  uid: string,
+  onUpdate: (subscription: UserSubscription | null) => void,
+  onError?: (error: unknown) => void
+): () => void {
+  const subRef = doc(db, 'subscriptions', uid);
+  return onSnapshot(
+    subRef,
+    (snapshot) => {
+      if (!snapshot.exists()) {
+        onUpdate(null);
+        return;
+      }
+      onUpdate(mapDocToSubscription(uid, snapshot.data() as Record<string, unknown>));
+    },
+    (error) => {
+      if (onError) onError(error);
+    }
+  );
+}
+
+export async function redeemLicenseKey(
+  user: User,
+  rawCode: string
+): Promise<UserSubscription> {
+  const code = rawCode.trim().toUpperCase();
+  if (!/^[A-Z0-9-]{6,32}$/.test(code)) {
+    throw new Error('Invalid license key format. Expected e.g. RLP-XXXX-XXXX.');
+  }
+  const userEmail = (user.email || '').trim().toLowerCase();
+  if (!userEmail || !user.emailVerified) {
+    throw new Error('A verified Google / Gmail account is required to activate a license key.');
+  }
+  const displayName = (user.displayName || userEmail || 'Drilling Supervisor').slice(0, 120);
+
+  const licRef = doc(db, 'licenses', code);
+  const subRef = doc(db, 'subscriptions', user.uid);
+
+  try {
+    const result = await runTransaction(db, async (tx) => {
+      const [licSnap, subSnap] = await Promise.all([tx.get(licRef), tx.get(subRef)]);
+      if (!licSnap.exists()) {
+        throw new Error('License key not found, already used, or restricted.');
+      }
+      const licData = licSnap.data() as Record<string, unknown>;
+      const lic = mapDocToLicense(code, licData);
+      if (lic.status !== 'unused') {
+        throw new Error(`This license key has already been ${lic.status}.`);
+      }
+      if (lic.issuedToEmail && lic.issuedToEmail.toLowerCase() !== userEmail) {
+        throw new Error(`This license key is issued exclusively to ${lic.issuedToEmail}.`);
+      }
+
+      const expiresDate =
+        lic.durationDays > 0
+          ? new Date(Date.now() + lic.durationDays * 86400 * 1000)
+          : null;
+      const expiresTs = expiresDate ? Timestamp.fromDate(expiresDate) : null;
+
+      tx.update(licRef, {
+        status: 'redeemed',
+        redeemedByUid: user.uid,
+        redeemedByEmail: userEmail,
+        redeemedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      if (!subSnap.exists()) {
+        tx.set(subRef, {
+          uid: user.uid,
+          email: userEmail.slice(0, 254),
+          displayName,
+          plan: lic.plan,
+          status: 'active',
+          offlineEnabled: true,
+          licenseKey: code,
+          maxRigs: lic.maxRigs,
+          expiresAt: expiresTs,
+          notes: '',
+          updatedBy: userEmail.slice(0, 254),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        tx.update(subRef, {
+          email: userEmail.slice(0, 254),
+          displayName,
+          plan: lic.plan,
+          status: 'active',
+          offlineEnabled: true,
+          licenseKey: code,
+          maxRigs: lic.maxRigs,
+          expiresAt: expiresTs,
+          updatedBy: userEmail.slice(0, 254),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      return {
+        uid: user.uid,
+        email: userEmail,
+        displayName,
+        plan: lic.plan,
+        status: 'active' as SubscriptionStatus,
+        offlineEnabled: true,
+        licenseKey: code,
+        maxRigs: lic.maxRigs,
+        expiresAt: expiresDate ? expiresDate.toISOString() : null,
+        notes: subSnap.exists()
+          ? String((subSnap.data() as Record<string, unknown>).notes || '')
+          : '',
+        updatedBy: userEmail,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+    });
+
+    return result;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.toLowerCase().includes('permission') || msg.toLowerCase().includes('insufficient')) {
+      throw new Error('License key not found, already redeemed, or assigned to another email.');
+    }
+    throw err;
+  }
+}
+
+export async function fetchAdminUsersAndSubscriptions(): Promise<AdminUserDirectoryEntry[]> {
+  try {
+    const [usersSnap, subsSnap] = await Promise.all([
+      getDocs(collection(db, 'users')),
+      getDocs(collection(db, 'subscriptions')),
+    ]);
+
+    const userMap = new Map<string, UserProfileRecord>();
+    usersSnap.forEach((d) => {
+      const data = d.data() as Record<string, unknown>;
+      userMap.set(d.id, {
+        uid: d.id,
+        email: typeof data.email === 'string' ? data.email : '',
+        displayName: typeof data.displayName === 'string' ? data.displayName : '',
+        photoURL: typeof data.photoURL === 'string' ? data.photoURL : undefined,
+        createdAt: toIsoOrNull(data.createdAt),
+        updatedAt: toIsoOrNull(data.updatedAt),
+      });
+    });
+
+    const subMap = new Map<string, UserSubscription>();
+    subsSnap.forEach((d) => {
+      subMap.set(d.id, mapDocToSubscription(d.id, d.data() as Record<string, unknown>));
+    });
+
+    const allUids = new Set<string>([...userMap.keys(), ...subMap.keys()]);
+    const entries: AdminUserDirectoryEntry[] = [];
+
+    allUids.forEach((uid) => {
+      const profile = userMap.get(uid);
+      const sub = subMap.get(uid) || null;
+      entries.push({
+        uid,
+        email: profile?.email || sub?.email || '',
+        displayName: profile?.displayName || sub?.displayName || 'Unknown User',
+        photoURL: profile?.photoURL,
+        profileCreatedAt: profile?.createdAt || sub?.createdAt || null,
+        subscription: sub,
+      });
+    });
+
+    entries.sort((a, b) => a.email.localeCompare(b.email));
+    return entries;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'users+subscriptions');
+  }
+}
+
+export async function adminUpsertUserSubscription(
+  adminUser: User,
+  target: { uid: string; email: string; displayName: string },
+  updates: {
+    plan: SubscriptionPlan;
+    status: SubscriptionStatus;
+    offlineEnabled: boolean;
+    maxRigs: number;
+    expiresAt: string | null;
+    licenseKey?: string;
+    notes: string;
+  }
+): Promise<UserSubscription> {
+  const path = `subscriptions/${target.uid}`;
+  const subRef = doc(db, 'subscriptions', target.uid);
+  const adminEmail = (adminUser.email || '').trim().toLowerCase().slice(0, 254);
+  const targetEmail = target.email.trim().toLowerCase().slice(0, 254);
+  const targetName = (target.displayName || targetEmail || 'Drilling Supervisor').slice(0, 120);
+  const expiresTs = updates.expiresAt ? Timestamp.fromDate(new Date(updates.expiresAt)) : null;
+  const maxRigs = Math.min(100, Math.max(1, Math.round(updates.maxRigs || 1)));
+  const licenseKey = (updates.licenseKey || '').trim().toUpperCase().slice(0, 32);
+  const notes = (updates.notes || '').slice(0, 500);
+
+  try {
+    const existing = await getDoc(subRef);
+    if (!existing.exists()) {
+      await setDoc(subRef, {
+        uid: target.uid,
+        email: targetEmail,
+        displayName: targetName,
+        plan: updates.plan,
+        status: updates.status,
+        offlineEnabled: updates.offlineEnabled,
+        licenseKey,
+        maxRigs,
+        expiresAt: expiresTs,
+        notes,
+        updatedBy: adminEmail,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(subRef, {
+        email: targetEmail,
+        displayName: targetName,
+        plan: updates.plan,
+        status: updates.status,
+        offlineEnabled: updates.offlineEnabled,
+        licenseKey,
+        maxRigs,
+        expiresAt: expiresTs,
+        notes,
+        updatedBy: adminEmail,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    return {
+      uid: target.uid,
+      email: targetEmail,
+      displayName: targetName,
+      plan: updates.plan,
+      status: updates.status,
+      offlineEnabled: updates.offlineEnabled,
+      licenseKey,
+      maxRigs,
+      expiresAt: updates.expiresAt,
+      notes,
+      updatedBy: adminEmail,
+      updatedAt: new Date().toISOString(),
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+function generateLicenseKeyCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = new Uint8Array(8);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 8; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  let p1 = '';
+  let p2 = '';
+  for (let i = 0; i < 4; i++) p1 += chars[bytes[i] % chars.length];
+  for (let i = 4; i < 8; i++) p2 += chars[bytes[i] % chars.length];
+  return `RLP-${p1}-${p2}`;
+}
+
+export async function fetchAdminLicenses(): Promise<LicenseKeyRecord[]> {
+  try {
+    const snap = await getDocs(collection(db, 'licenses'));
+    const list: LicenseKeyRecord[] = [];
+    snap.forEach((d) => {
+      list.push(mapDocToLicense(d.id, d.data() as Record<string, unknown>));
+    });
+    list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+    return list;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'licenses');
+  }
+}
+
+export async function adminCreateLicenseKey(
+  adminUser: User,
+  input: {
+    plan: Exclude<SubscriptionPlan, 'free'>;
+    durationDays: number;
+    maxRigs: number;
+    issuedToEmail: string;
+    notes: string;
+  }
+): Promise<LicenseKeyRecord> {
+  const code = generateLicenseKeyCode();
+  const path = `licenses/${code}`;
+  const licRef = doc(db, 'licenses', code);
+  const adminEmail = (adminUser.email || '').trim().toLowerCase().slice(0, 254);
+  const issuedToEmail = input.issuedToEmail.trim().toLowerCase().slice(0, 254);
+  const durationDays = Math.min(3650, Math.max(0, Math.round(input.durationDays)));
+  const maxRigs = Math.min(100, Math.max(1, Math.round(input.maxRigs || 1)));
+  const notes = input.notes.trim().slice(0, 500);
+
+  try {
+    await setDoc(licRef, {
+      code,
+      plan: input.plan,
+      durationDays,
+      maxRigs,
+      status: 'unused',
+      issuedToEmail,
+      redeemedByUid: '',
+      redeemedByEmail: '',
+      redeemedAt: null,
+      notes,
+      createdBy: adminEmail,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    return {
+      code,
+      plan: input.plan,
+      durationDays,
+      maxRigs,
+      status: 'unused',
+      issuedToEmail,
+      redeemedByUid: '',
+      redeemedByEmail: '',
+      redeemedAt: null,
+      notes,
+      createdBy: adminEmail,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function adminRevokeLicenseKey(code: string): Promise<void> {
+  const path = `licenses/${code}`;
+  try {
+    await updateDoc(doc(db, 'licenses', code), {
+      status: 'revoked',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function adminDeleteLicenseKey(code: string): Promise<void> {
+  const path = `licenses/${code}`;
+  try {
+    await deleteDoc(doc(db, 'licenses', code));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+

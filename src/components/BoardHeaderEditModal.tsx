@@ -195,7 +195,7 @@ export const BoardHeaderEditModal: React.FC<BoardHeaderEditModalProps> = ({
                 type="text"
                 value={form.operatorName}
                 onChange={(e) => setForm({ ...form, operatorName: e.target.value })}
-                placeholder="e.g., PETRONAS"
+                placeholder="e.g., Apex Offshore Energy"
                 className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs"
               />
             </div>
@@ -208,7 +208,7 @@ export const BoardHeaderEditModal: React.FC<BoardHeaderEditModalProps> = ({
                 type="text"
                 value={form.rigName}
                 onChange={(e) => setForm({ ...form, rigName: e.target.value })}
-                placeholder="e.g., Rig PVD VI"
+                placeholder="e.g., Rig Vanguard IV"
                 className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs"
               />
             </div>
@@ -221,7 +221,7 @@ export const BoardHeaderEditModal: React.FC<BoardHeaderEditModalProps> = ({
                 type="text"
                 value={form.wellId}
                 onChange={(e) => setForm({ ...form, wellId: e.target.value })}
-                placeholder="e.g., Bokor-E 504"
+                placeholder="e.g., Kestrel-B 204"
                 className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs"
               />
             </div>
@@ -302,7 +302,7 @@ export const BoardHeaderEditModal: React.FC<BoardHeaderEditModalProps> = ({
                 type="text"
                 value={form.dsvNames}
                 onChange={(e) => setForm({ ...form, dsvNames: e.target.value })}
-                placeholder="e.g., Norazwan Wahid / Bryan Soh"
+                placeholder="e.g., Alex Mercer / Jordan Vance"
                 className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs"
               />
             </div>
@@ -315,7 +315,7 @@ export const BoardHeaderEditModal: React.FC<BoardHeaderEditModalProps> = ({
                 type="text"
                 value={form.matCoName}
                 onChange={(e) => setForm({ ...form, matCoName: e.target.value })}
-                placeholder="e.g., Iskandar"
+                placeholder="e.g., Morgan Lee"
                 className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs"
               />
             </div>

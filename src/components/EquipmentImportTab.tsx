@@ -213,8 +213,8 @@ export const EquipmentImportTab: React.FC<EquipmentImportTabProps> = ({
       {
         Date: addDaysISO(asOf, 1),
         Direction: 'TO RIG (Call-Out)',
-        Contractor: 'SLB',
-        Vessel: 'SK Pioneer',
+        Contractor: 'Meridian',
+        Vessel: 'Ocean Pioneer',
         'Equipment / Package': '12 1/4" RSS/LWD Directional BHA Basket + Spare Collars',
         Qty: 2,
         Unit: 'Baskets',
@@ -223,8 +223,8 @@ export const EquipmentImportTab: React.FC<EquipmentImportTabProps> = ({
       {
         Date: addDaysISO(asOf, 2),
         Direction: 'TO RIG (Call-Out)',
-        Contractor: 'BH',
-        Vessel: 'SK Prime',
+        Contractor: 'AFC',
+        Vessel: 'Ocean Crest',
         'Equipment / Package': 'Class G Cement + High-Temp Retarder Bulk Silo',
         Qty: 85,
         Unit: 'MT',
@@ -233,8 +233,8 @@ export const EquipmentImportTab: React.FC<EquipmentImportTabProps> = ({
       {
         Date: addDaysISO(asOf, 4),
         Direction: 'FROM RIG (Demob)',
-        Contractor: 'EXPRO',
-        Vessel: 'Ex Stride (Floatel)',
+        Contractor: 'Vertex',
+        Vessel: 'Aurora Carrier (Floatel)',
         'Equipment / Package': 'Burner Booms, DAQ Cabin, Surge Tank, Separator & N2 Pump',
         Qty: 7,
         Unit: 'Skids',
@@ -243,8 +243,8 @@ export const EquipmentImportTab: React.FC<EquipmentImportTabProps> = ({
       {
         Date: addDaysISO(asOf, 5),
         Direction: 'FROM RIG (Demob)',
-        Contractor: 'SLB',
-        Vessel: 'SK Prime',
+        Contractor: 'Meridian',
+        Vessel: 'Ocean Crest',
         'Equipment / Package': 'Empty Nitrogen Tanks & Excess Completion Tools Backload',
         Qty: 6,
         Unit: 'Tanks',
@@ -273,7 +273,10 @@ export const EquipmentImportTab: React.FC<EquipmentImportTabProps> = ({
       leadTimeDays: d.leadTimeDays,
       whereabouts: d.whereabouts,
       readinessStatus: d.readinessStatus,
-      bannerTone: d.vesselName.toLowerCase().includes('stride') ? 'blue' : 'green',
+      bannerTone:
+        d.vesselName.toLowerCase().includes('aurora') || d.vesselName.toLowerCase().includes('floatel')
+          ? 'blue'
+          : 'green',
     }));
 
     const catalogAdditions: EquipmentItem[] = chosen.map((d, i) => ({
@@ -284,7 +287,7 @@ export const EquipmentImportTab: React.FC<EquipmentImportTabProps> = ({
       unit: d.unit,
       quantityOnHand: d.quantity,
       leadTimeDays: d.leadTimeDays,
-      loadoutBase: 'Supply Base (ASB)',
+      loadoutBase: 'Northport Supply Base',
       whereabouts: d.whereabouts,
       contractorName: d.contractorName,
       notes: `Imported from ${d.contractorName} Excel (${d.direction === 'TO_RIG' ? 'Call-Out' : 'Demob'})`,
@@ -334,7 +337,7 @@ export const EquipmentImportTab: React.FC<EquipmentImportTabProps> = ({
               list="equip-contractor-list"
               value={defaultContractor}
               onChange={(e) => setDefaultContractor(e.target.value)}
-              placeholder="e.g., SLB, EXPRO, BH"
+              placeholder="e.g., Meridian, Vertex, AFC"
               className="w-full rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2"
             />
             <datalist id="equip-contractor-list">

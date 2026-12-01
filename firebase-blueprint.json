@@ -94,6 +94,76 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "UserSubscription": {
+      "title": "UserSubscription",
+      "description": "Admin-managed or license-redeemed subscription record controlling paid offline app download & install entitlement.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "plan": { "type": "string", "enum": ["free", "pro_monthly", "pro_annual", "rig_enterprise"] },
+        "status": { "type": "string", "enum": ["active", "trial", "expired", "suspended", "inactive"] },
+        "offlineEnabled": { "type": "boolean" },
+        "licenseKey": { "type": "string", "maxLength": 32 },
+        "maxRigs": { "type": "number" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "updatedBy": { "type": "string", "maxLength": 254 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "plan",
+        "status",
+        "offlineEnabled",
+        "licenseKey",
+        "maxRigs",
+        "expiresAt",
+        "notes",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LicenseKey": {
+      "title": "LicenseKey",
+      "description": "Admin-issued redeemable license key bound optionally to an email address.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "pattern": "^[A-Z0-9\\-]+$", "minLength": 6, "maxLength": 32 },
+        "plan": { "type": "string", "enum": ["pro_monthly", "pro_annual", "rig_enterprise"] },
+        "durationDays": { "type": "number" },
+        "maxRigs": { "type": "number" },
+        "status": { "type": "string", "enum": ["unused", "redeemed", "revoked"] },
+        "issuedToEmail": { "type": "string", "maxLength": 254 },
+        "redeemedByUid": { "type": "string", "maxLength": 128 },
+        "redeemedByEmail": { "type": "string", "maxLength": 254 },
+        "redeemedAt": { "type": "string", "format": "date-time" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdBy": { "type": "string", "maxLength": 254 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "code",
+        "plan",
+        "durationDays",
+        "maxRigs",
+        "status",
+        "issuedToEmail",
+        "redeemedByUid",
+        "redeemedByEmail",
+        "redeemedAt",
+        "notes",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -108,6 +178,14 @@
     "/sharedLookaheads/{shortCode}": {
       "schema": { "$ref": "#/entities/SharedLookahead" },
       "description": "Public read-only live lookahead board snapshots keyed by short link code."
+    },
+    "/subscriptions/{userId}": {
+      "schema": { "$ref": "#/entities/UserSubscription" },
+      "description": "Subscription and offline-install entitlement records controlled by admin or atomic license redemption."
+    },
+    "/licenses/{licenseCode}": {
+      "schema": { "$ref": "#/entities/LicenseKey" },
+      "description": "Admin-issued redeemable license keys."
     }
   }
 }

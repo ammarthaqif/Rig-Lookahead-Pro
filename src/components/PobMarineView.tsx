@@ -57,13 +57,13 @@ export const PobMarineView: React.FC<PobMarineViewProps> = ({
   const [pobMob, setPobMob] = useState(4);
   const [pobDemob, setPobDemob] = useState(4);
   const [pobMode, setPobMode] = useState<TransportMode>('Chopper');
-  const [pobRef, setPobRef] = useState('S92-FLT');
+  const [pobRef, setPobRef] = useState('HELI-FLT');
   const [pobNotes, setPobNotes] = useState('');
 
   // Vessel Movement modal state
   const [showAddVesselMov, setShowAddVesselMov] = useState(false);
   const [vmVesselId, setVmVesselId] = useState(state.vessels[0]?.id || '');
-  const [vmOrigin, setVmOrigin] = useState('Kemaman Supply Base');
+  const [vmOrigin, setVmOrigin] = useState('Northport Supply Base');
   const [vmDest, setVmDest] = useState(state.rig.rigName);
   const [vmEtdDate, setVmEtdDate] = useState(state.project.asOfDate);
   const [vmEtdTime, setVmEtdTime] = useState('06:00');
@@ -607,9 +607,9 @@ export const PobMarineView: React.FC<PobMarineViewProps> = ({
                 transportMode: pobMode,
                 routeGroup:
                   pobMode === 'Chopper'
-                    ? 'Chopper via Miri Helibase'
+                    ? 'Chopper via Harbor Helibase'
                     : pobMode === 'FCB'
-                      ? 'FCB via MPACCT'
+                      ? 'FCB via Terminal-A'
                       : 'Vessel Transfer',
                 groupTone:
                   pobMode === 'Chopper' ? 'blue' : pobMode === 'FCB' ? 'green' : 'cyan',
