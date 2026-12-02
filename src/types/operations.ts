@@ -313,6 +313,14 @@ export interface UserProfileRecord {
   updatedAt?: string | null;
 }
 
+export interface RegisteredDevice {
+  id: string;
+  label: string;
+  platform: string;
+  registeredAt: string;
+  lastSeenAt: string;
+}
+
 export interface UserSubscription {
   uid: string;
   email: string;
@@ -322,6 +330,8 @@ export interface UserSubscription {
   offlineEnabled: boolean;
   licenseKey: string;
   maxRigs: number;
+  maxDevices: number;
+  registeredDevices: RegisteredDevice[];
   expiresAt: string | null;
   notes: string;
   updatedBy: string;
@@ -334,6 +344,7 @@ export interface LicenseKeyRecord {
   plan: Exclude<SubscriptionPlan, 'free'>;
   durationDays: number;
   maxRigs: number;
+  maxDevices: number;
   status: LicenseKeyStatus;
   issuedToEmail: string;
   redeemedByUid: string;

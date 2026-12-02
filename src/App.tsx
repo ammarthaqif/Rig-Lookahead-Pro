@@ -49,11 +49,17 @@ import {
   subscribeToOwnSubscription,
 } from './storage/firebaseSync';
 import {
+  canUseOfflineOnThisDevice,
   clearEntitlementCache,
   FREE_DSV_ACTIVITY_LIMIT,
+  getEffectiveMaxDevices,
+  getOrCreateLocalDeviceInfo,
   hasActiveOfflineSubscription,
   isAdminUser,
+  isCurrentDeviceRegistered,
   loadVerifiedEntitlementCache,
+  LocalDeviceInfo,
+  saveLocalDeviceLabel,
   saveVerifiedEntitlementCache,
   syncOfflineServiceWorker,
 } from './storage/offlineEntitlement';
@@ -165,8 +171,23 @@ function DsvWorkspaceApp() {
     else root.classList.remove('dark');
   }, [isDark]);
 
+  const [localDevice, setLocalDevice] = useState<LocalDeviceInfo>(() =>
+    getOrCreateLocalDeviceInfo()
+  );
   const isAdmin = isAdminUser(user);
-  const canInstallOffline = hasActiveOfflineSubscription(subscription, user);
+  const hasPaidSubscription = hasActiveOfflineSubscription(subscription, user);
+  const isDeviceRegistered = isCurrentDeviceRegistered(
+    subscription,
+    user,
+    localDevice.id
+  );
+  const canInstallOffline = canUseOfflineOnThisDevice(
+    subscription,
+    user,
+    localDevice.id
+  );
+  const maxDevices = getEffectiveMaxDevices(subscription, user);
+  const registeredDeviceCount = subscription?.registeredDevices?.length || 0;
 
   // Listen to Firebase Auth state changes & hydrate cached offline entitlement
   useEffect(() => {
@@ -611,7 +632,7 @@ function DsvWorkspaceApp() {
   // DSV Input Sheet Handlers (automatically recalculate sequential Start Times across days)
   const handleReplaceAllActivities = (activities: DrillingActivity[], summary: string) => {
     if (
-      !canInstallOffline &&
+      !hasPaidSubscription &&
       activities.length > FREE_DSV_ACTIVITY_LIMIT &&
       activities.length > state.activities.length
     ) {
@@ -1339,7 +1360,11 @@ function DsvWorkspaceApp() {
           </div>
 
           <PWAInstallButton
-            canInstallOffline={canInstallOffline}
+            hasPaidSubscription={hasPaidSubscription}
+            isDeviceRegistered={isDeviceRegistered}
+            isAdmin={isAdmin}
+            registeredDeviceCount={registeredDeviceCount}
+            maxDevices={maxDevices}
             onOpenSubscriptionModal={() => setShowSubscriptionModal(true)}
           />
         </div>
@@ -1371,7 +1396,7 @@ function DsvWorkspaceApp() {
           <DsvInputSheetView
             state={state}
             highlightedActivityId={highlightedActivityId}
-            isPaidUser={canInstallOffline}
+            isPaidUser={hasPaidSubscription}
             freeRowLimit={FREE_DSV_ACTIVITY_LIMIT}
             onOpenSubscriptionModal={() => setShowSubscriptionModal(true)}
             onReplaceAllActivities={handleReplaceAllActivities}
@@ -1435,9 +1460,13 @@ function DsvWorkspaceApp() {
         <SubscriptionModal
           user={user}
           subscription={subscription}
+          localDevice={localDevice}
           isOnline={effectiveOnline}
           onSignInGoogle={() => void handleSignInGoogle()}
           onSignOut={() => void handleSignOut()}
+          onUpdateLocalDeviceLabel={(label) => {
+            setLocalDevice(saveLocalDeviceLabel(label));
+          }}
           onSubscriptionActivated={(sub) => {
             setSubscription(sub);
             if (user) saveVerifiedEntitlementCache(user, sub);
@@ -1452,7 +1481,7 @@ function DsvWorkspaceApp() {
           state={state}
           syncQueue={syncQueue}
           syncLogs={syncLogs}
-          isPaidUser={canInstallOffline}
+          isPaidUser={hasPaidSubscription}
           onOpenSubscriptionModal={() => setShowSubscriptionModal(true)}
           onClose={() => setShowSetupModal(false)}
           onSaveRigAndProject={handleSaveRigAndProject}
@@ -1463,7 +1492,7 @@ function DsvWorkspaceApp() {
           onPopulateSampleData={handlePopulateSampleData}
           onClearSyncLogs={() => void handleClearSyncLogsOnly()}
           onImportStateJson={(imported) => {
-            if (!canInstallOffline) {
+            if (!hasPaidSubscription) {
               setShowSubscriptionModal(true);
               return;
             }

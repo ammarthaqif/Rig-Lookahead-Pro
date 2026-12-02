@@ -1,18 +1,28 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Download, Lock } from 'lucide-react';
+import { CheckCircle2, Download, Lock, MonitorSmartphone } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
 interface PWAInstallButtonProps {
-  canInstallOffline: boolean;
+  hasPaidSubscription: boolean;
+  isDeviceRegistered: boolean;
+  isAdmin: boolean;
+  registeredDeviceCount: number;
+  maxDevices: number;
   onOpenSubscriptionModal: () => void;
 }
 
 export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
-  canInstallOffline,
+  hasPaidSubscription,
+  isDeviceRegistered,
+  isAdmin,
+  registeredDeviceCount,
+  maxDevices,
   onOpenSubscriptionModal,
 }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
+
+  const canInstallOffline = isAdmin || (hasPaidSubscription && isDeviceRegistered);
 
   if (isInstalled) {
     if (!canInstallOffline) {
@@ -30,7 +40,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
     return null;
   }
 
-  if (!canInstallOffline) {
+  if (!hasPaidSubscription && !isAdmin) {
     return (
       <button
         type="button"
@@ -40,6 +50,35 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       >
         <Lock className="w-3.5 h-3.5 text-amber-500" />
         Offline App (Pro)
+      </button>
+    );
+  }
+
+  if (!isDeviceRegistered && !isAdmin) {
+    const slotsFull = registeredDeviceCount >= maxDevices;
+    return (
+      <button
+        type="button"
+        onClick={onOpenSubscriptionModal}
+        className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+          slotsFull
+            ? 'border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-300 hover:bg-rose-500/20'
+            : 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-300 hover:bg-amber-500/20'
+        }`}
+        title={
+          slotsFull
+            ? `Device limit reached (${registeredDeviceCount}/${maxDevices}). Manage devices to free a slot.`
+            : `Register this device (${registeredDeviceCount}/${maxDevices} used) to enable offline installation.`
+        }
+      >
+        {slotsFull ? (
+          <Lock className="w-3.5 h-3.5" />
+        ) : (
+          <MonitorSmartphone className="w-3.5 h-3.5" />
+        )}
+        {slotsFull
+          ? `Device Limit (${registeredDeviceCount}/${maxDevices})`
+          : `Register Device (${registeredDeviceCount}/${maxDevices})`}
       </button>
     );
   }

@@ -53,6 +53,41 @@ service cloud.firestore {
       return val is list && val.size() <= maxLen && (val.size() == 0 || val[0] is map);
     }
 
+    function defaultMaxDevicesForPlan(plan) {
+      return plan == 'rig_enterprise' ? 5
+        : (plan == 'pro_annual' ? 2
+          : (plan == 'pro_monthly' ? 1 : 0));
+    }
+
+    function effectiveMaxDevices(subData) {
+      return ('maxDevices' in subData && subData.maxDevices is number)
+        ? subData.maxDevices
+        : defaultMaxDevicesForPlan(subData.plan);
+    }
+
+    function effectiveLicenseMaxDevices(licData) {
+      return ('maxDevices' in licData && licData.maxDevices is number)
+        ? licData.maxDevices
+        : defaultMaxDevicesForPlan(licData.plan);
+    }
+
+    function isValidDeviceRecord(dev) {
+      return dev is map
+        && dev.keys().hasAll(['id', 'label', 'platform', 'registeredAt', 'lastSeenAt'])
+        && dev.keys().hasOnly(['id', 'label', 'platform', 'registeredAt', 'lastSeenAt'])
+        && dev.id is string && dev.id.size() >= 8 && dev.id.size() <= 64 && dev.id.matches('^[a-zA-Z0-9_\\-]+$')
+        && dev.label is string && dev.label.size() >= 1 && dev.label.size() <= 80
+        && dev.platform is string && dev.platform.size() >= 1 && dev.platform.size() <= 60
+        && dev.registeredAt is string && dev.registeredAt.size() <= 40
+        && dev.lastSeenAt is string && dev.lastSeenAt.size() <= 40;
+    }
+
+    function isValidRegisteredDevicesList(val) {
+      return val is list
+        && val.size() <= 50
+        && (val.size() == 0 || isValidDeviceRecord(val[0]));
+    }
+
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'createdAt', 'updatedAt'])
@@ -143,8 +178,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'uid', 'email', 'displayName', 'plan', 'status', 'offlineEnabled',
-          'licenseKey', 'maxRigs', 'expiresAt', 'notes', 'updatedBy',
-          'createdAt', 'updatedAt'
+          'licenseKey', 'maxRigs', 'maxDevices', 'registeredDevices',
+          'expiresAt', 'notes', 'updatedBy', 'createdAt', 'updatedAt'
         ])
         && data.uid is string
         && data.uid == userId
@@ -160,6 +195,8 @@ service cloud.firestore {
         && data.maxRigs is number
         && data.maxRigs >= 1
         && data.maxRigs <= 100
+        && (!('maxDevices' in data) || (data.maxDevices is number && data.maxDevices >= 0 && data.maxDevices <= 50))
+        && (!('registeredDevices' in data) || isValidRegisteredDevicesList(data.registeredDevices))
         && (data.expiresAt == null || data.expiresAt is timestamp)
         && data.notes is string
         && data.notes.size() <= 500
@@ -176,7 +213,7 @@ service cloud.firestore {
           'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'code', 'plan', 'durationDays', 'maxRigs', 'status', 'issuedToEmail',
+          'code', 'plan', 'durationDays', 'maxRigs', 'maxDevices', 'status', 'issuedToEmail',
           'redeemedByUid', 'redeemedByEmail', 'redeemedAt', 'notes', 'createdBy',
           'createdAt', 'updatedAt'
         ])
@@ -189,6 +226,7 @@ service cloud.firestore {
         && data.maxRigs is number
         && data.maxRigs >= 1
         && data.maxRigs <= 100
+        && (!('maxDevices' in data) || (data.maxDevices is number && data.maxDevices >= 1 && data.maxDevices <= 50))
         && data.status in ['unused', 'redeemed', 'revoked']
         && data.issuedToEmail is string
         && data.issuedToEmail.size() <= 254
@@ -220,6 +258,7 @@ service cloud.firestore {
         && (get(licPath).data.issuedToEmail == '' || get(licPath).data.issuedToEmail.lower() == userEmailLower())
         && incoming().plan == get(licPath).data.plan
         && incoming().maxRigs == get(licPath).data.maxRigs
+        && incoming().maxDevices == effectiveLicenseMaxDevices(get(licPath).data)
         && (
           (get(licPath).data.durationDays == 0 && incoming().expiresAt == null)
           || (
@@ -289,7 +328,7 @@ service cloud.firestore {
       }
     }
 
-    // Subscription & Offline Install Entitlements (Admin-controlled or Atomic License Redemption)
+    // Subscription & Offline Install Entitlements (Admin-controlled, Atomic License Redemption, or Device Slot Registration)
     match /subscriptions/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
@@ -299,7 +338,11 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           isAdmin()
-          || (incoming().notes == '' && isRedeemingValidLicense(userId))
+          || (
+            incoming().notes == ''
+            && isRedeemingValidLicense(userId)
+            && (!('registeredDevices' in incoming()) || incoming().registeredDevices.size() == 0)
+          )
         );
       allow update: if isValidId(userId)
         && isValidSubscription(incoming(), userId)
@@ -309,15 +352,37 @@ service cloud.firestore {
         && (
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
             'email', 'displayName', 'plan', 'status', 'offlineEnabled',
-            'licenseKey', 'maxRigs', 'expiresAt', 'notes', 'updatedBy', 'updatedAt'
+            'licenseKey', 'maxRigs', 'maxDevices', 'registeredDevices',
+            'expiresAt', 'notes', 'updatedBy', 'updatedAt'
           ]))
           || (
             isRedeemingValidLicense(userId)
             && incoming().notes == existing().notes
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'email', 'displayName', 'plan', 'status', 'offlineEnabled',
-              'licenseKey', 'maxRigs', 'expiresAt', 'updatedBy', 'updatedAt'
+              'licenseKey', 'maxRigs', 'maxDevices', 'expiresAt', 'updatedBy', 'updatedAt'
             ])
+          )
+          || (
+            isVerified()
+            && isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['registeredDevices', 'updatedAt'])
+            && 'registeredDevices' in incoming()
+            && isValidRegisteredDevicesList(incoming().registeredDevices)
+            && (
+              (
+                'registeredDevices' in existing()
+                && existing().registeredDevices is list
+                && incoming().registeredDevices.size() < existing().registeredDevices.size()
+              )
+              || (
+                existing().plan != 'free'
+                && existing().offlineEnabled == true
+                && existing().status in ['active', 'trial']
+                && (existing().expiresAt == null || existing().expiresAt > request.time)
+                && incoming().registeredDevices.size() <= effectiveMaxDevices(existing())
+              )
+            )
           )
         );
       allow delete: if isValidId(userId) && isAdmin();
@@ -351,7 +416,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
-            'plan', 'durationDays', 'maxRigs', 'status', 'issuedToEmail',
+            'plan', 'durationDays', 'maxRigs', 'maxDevices', 'status', 'issuedToEmail',
             'redeemedByUid', 'redeemedByEmail', 'redeemedAt', 'notes', 'updatedAt'
           ]))
           || (

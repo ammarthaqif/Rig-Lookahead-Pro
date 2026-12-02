@@ -15,11 +15,17 @@ import {
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
+  getDefaultMaxDevicesForPlan,
+  getEffectiveMaxDevices,
+  isSubscriptionExpired,
+} from './offlineEntitlement';
+import {
   AdminUserDirectoryEntry,
   CampaignState,
   LicenseKeyRecord,
   LicenseKeyStatus,
   LookaheadHorizon,
+  RegisteredDevice,
   SharedLookaheadPayload,
   SubscriptionPlan,
   SubscriptionStatus,
@@ -373,16 +379,41 @@ function toIsoOrNull(val: unknown): string | null {
   return null;
 }
 
+function normalizeRegisteredDevices(raw: unknown): RegisteredDevice[] {
+  if (!Array.isArray(raw)) return [];
+  const devices: RegisteredDevice[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const id = typeof rec.id === 'string' ? rec.id.trim() : '';
+    if (!id) continue;
+    devices.push({
+      id: id.slice(0, 64),
+      label: (typeof rec.label === 'string' && rec.label.trim() ? rec.label.trim() : 'Workstation').slice(0, 80),
+      platform: (typeof rec.platform === 'string' && rec.platform.trim() ? rec.platform.trim() : 'Browser').slice(0, 60),
+      registeredAt: typeof rec.registeredAt === 'string' ? rec.registeredAt.slice(0, 40) : '',
+      lastSeenAt: typeof rec.lastSeenAt === 'string' ? rec.lastSeenAt.slice(0, 40) : '',
+    });
+  }
+  return devices.slice(0, 50);
+}
+
 function mapDocToSubscription(uid: string, data: Record<string, unknown>): UserSubscription {
+  const plan = (data.plan as SubscriptionPlan) || 'free';
   return {
     uid: typeof data.uid === 'string' ? data.uid : uid,
     email: typeof data.email === 'string' ? data.email : '',
     displayName: typeof data.displayName === 'string' ? data.displayName : '',
-    plan: (data.plan as SubscriptionPlan) || 'free',
+    plan,
     status: (data.status as SubscriptionStatus) || 'inactive',
     offlineEnabled: Boolean(data.offlineEnabled),
     licenseKey: typeof data.licenseKey === 'string' ? data.licenseKey : '',
     maxRigs: typeof data.maxRigs === 'number' ? data.maxRigs : 1,
+    maxDevices:
+      typeof data.maxDevices === 'number'
+        ? data.maxDevices
+        : getDefaultMaxDevicesForPlan(plan),
+    registeredDevices: normalizeRegisteredDevices(data.registeredDevices),
     expiresAt: toIsoOrNull(data.expiresAt),
     notes: typeof data.notes === 'string' ? data.notes : '',
     updatedBy: typeof data.updatedBy === 'string' ? data.updatedBy : '',
@@ -392,11 +423,16 @@ function mapDocToSubscription(uid: string, data: Record<string, unknown>): UserS
 }
 
 function mapDocToLicense(code: string, data: Record<string, unknown>): LicenseKeyRecord {
+  const plan = (data.plan as Exclude<SubscriptionPlan, 'free'>) || 'pro_monthly';
   return {
     code: typeof data.code === 'string' ? data.code : code,
-    plan: (data.plan as Exclude<SubscriptionPlan, 'free'>) || 'pro_monthly',
+    plan,
     durationDays: typeof data.durationDays === 'number' ? data.durationDays : 30,
     maxRigs: typeof data.maxRigs === 'number' ? data.maxRigs : 1,
+    maxDevices:
+      typeof data.maxDevices === 'number'
+        ? data.maxDevices
+        : getDefaultMaxDevicesForPlan(plan),
     status: (data.status as LicenseKeyStatus) || 'unused',
     issuedToEmail: typeof data.issuedToEmail === 'string' ? data.issuedToEmail : '',
     redeemedByUid: typeof data.redeemedByUid === 'string' ? data.redeemedByUid : '',
@@ -462,6 +498,11 @@ export async function redeemLicenseKey(
         throw new Error(`This license key is issued exclusively to ${lic.issuedToEmail}.`);
       }
 
+      const licMaxDevices =
+        typeof lic.maxDevices === 'number'
+          ? lic.maxDevices
+          : getDefaultMaxDevicesForPlan(lic.plan);
+
       const expiresDate =
         lic.durationDays > 0
           ? new Date(Date.now() + lic.durationDays * 86400 * 1000)
@@ -476,6 +517,12 @@ export async function redeemLicenseKey(
         updatedAt: serverTimestamp(),
       });
 
+      const existingDevices = subSnap.exists()
+        ? normalizeRegisteredDevices(
+            (subSnap.data() as Record<string, unknown>).registeredDevices
+          )
+        : [];
+
       if (!subSnap.exists()) {
         tx.set(subRef, {
           uid: user.uid,
@@ -486,6 +533,8 @@ export async function redeemLicenseKey(
           offlineEnabled: true,
           licenseKey: code,
           maxRigs: lic.maxRigs,
+          maxDevices: licMaxDevices,
+          registeredDevices: [],
           expiresAt: expiresTs,
           notes: '',
           updatedBy: userEmail.slice(0, 254),
@@ -501,6 +550,7 @@ export async function redeemLicenseKey(
           offlineEnabled: true,
           licenseKey: code,
           maxRigs: lic.maxRigs,
+          maxDevices: licMaxDevices,
           expiresAt: expiresTs,
           updatedBy: userEmail.slice(0, 254),
           updatedAt: serverTimestamp(),
@@ -516,6 +566,8 @@ export async function redeemLicenseKey(
         offlineEnabled: true,
         licenseKey: code,
         maxRigs: lic.maxRigs,
+        maxDevices: licMaxDevices,
+        registeredDevices: existingDevices,
         expiresAt: expiresDate ? expiresDate.toISOString() : null,
         notes: subSnap.exists()
           ? String((subSnap.data() as Record<string, unknown>).notes || '')
@@ -533,6 +585,173 @@ export async function redeemLicenseKey(
       throw new Error('License key not found, already redeemed, or assigned to another email.');
     }
     throw err;
+  }
+}
+
+export async function registerOfflineDevice(
+  user: User,
+  device: { id: string; label: string; platform: string }
+): Promise<UserSubscription> {
+  if (!user.emailVerified) {
+    throw new Error('A verified Google / Gmail account is required to register an offline device.');
+  }
+  const cleanId = device.id.trim().slice(0, 64);
+  if (!/^[a-zA-Z0-9_-]{8,64}$/.test(cleanId)) {
+    throw new Error('Invalid device identifier.');
+  }
+  const cleanLabel = (device.label.trim() || device.platform.trim() || 'Rig Workstation').slice(
+    0,
+    80
+  );
+  const cleanPlatform = (device.platform.trim() || 'Workstation').slice(0, 60);
+  const subPath = `subscriptions/${user.uid}`;
+  const subRef = doc(db, 'subscriptions', user.uid);
+
+  let isDomainValidationError = false;
+  try {
+    return await runTransaction(db, async (tx) => {
+      const snap = await tx.get(subRef);
+      if (!snap.exists()) {
+        isDomainValidationError = true;
+        throw new Error('An active paid subscription is required to register an offline device.');
+      }
+
+      const sub = mapDocToSubscription(user.uid, snap.data() as Record<string, unknown>);
+      if (
+        sub.plan === 'free' ||
+        !sub.offlineEnabled ||
+        (sub.status !== 'active' && sub.status !== 'trial') ||
+        isSubscriptionExpired(sub.expiresAt)
+      ) {
+        isDomainValidationError = true;
+        throw new Error('Your subscription must be active and offline-enabled to register a device.');
+      }
+
+      const maxDevices = getEffectiveMaxDevices(sub, user);
+      if (maxDevices <= 0) {
+        isDomainValidationError = true;
+        throw new Error('Your current subscription package allows 0 offline devices.');
+      }
+
+      const nowIso = new Date().toISOString().slice(0, 40);
+      const existingList = [...sub.registeredDevices];
+      const existingIdx = existingList.findIndex((d) => d.id === cleanId);
+
+      let nextDevices: RegisteredDevice[];
+      if (existingIdx >= 0) {
+        existingList[existingIdx] = {
+          ...existingList[existingIdx],
+          label: cleanLabel,
+          platform: cleanPlatform,
+          lastSeenAt: nowIso,
+        };
+        nextDevices = existingList;
+      } else {
+        if (existingList.length >= maxDevices) {
+          isDomainValidationError = true;
+          throw new Error(
+            `Device limit reached (${existingList.length}/${maxDevices}). Remove an existing device or upgrade your package.`
+          );
+        }
+        nextDevices = [
+          ...existingList,
+          {
+            id: cleanId,
+            label: cleanLabel,
+            platform: cleanPlatform,
+            registeredAt: nowIso,
+            lastSeenAt: nowIso,
+          },
+        ];
+      }
+
+      if (nextDevices.length > maxDevices) {
+        isDomainValidationError = true;
+        throw new Error(
+          `Registered devices (${nextDevices.length}) exceed your package limit (${maxDevices}). Please remove older devices first.`
+        );
+      }
+
+      tx.update(subRef, {
+        registeredDevices: nextDevices,
+        updatedAt: serverTimestamp(),
+      });
+
+      return {
+        ...sub,
+        registeredDevices: nextDevices,
+        updatedAt: nowIso,
+      };
+    });
+  } catch (err) {
+    if (isDomainValidationError) {
+      throw err;
+    }
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.toLowerCase().includes('permission') || msg.toLowerCase().includes('insufficient')) {
+      handleFirestoreError(err, OperationType.UPDATE, subPath);
+    }
+    throw err;
+  }
+}
+
+export async function unregisterOfflineDevice(
+  user: User,
+  deviceId: string
+): Promise<UserSubscription | null> {
+  const subPath = `subscriptions/${user.uid}`;
+  const subRef = doc(db, 'subscriptions', user.uid);
+  try {
+    return await runTransaction(db, async (tx) => {
+      const snap = await tx.get(subRef);
+      if (!snap.exists()) return null;
+      const sub = mapDocToSubscription(user.uid, snap.data() as Record<string, unknown>);
+      const nextDevices = sub.registeredDevices.filter((d) => d.id !== deviceId);
+      if (nextDevices.length === sub.registeredDevices.length) {
+        return sub;
+      }
+      tx.update(subRef, {
+        registeredDevices: nextDevices,
+        updatedAt: serverTimestamp(),
+      });
+      return {
+        ...sub,
+        registeredDevices: nextDevices,
+        updatedAt: new Date().toISOString(),
+      };
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, subPath);
+  }
+}
+
+export async function adminRemoveUserDevice(
+  targetUid: string,
+  deviceId: string
+): Promise<UserSubscription | null> {
+  const subPath = `subscriptions/${targetUid}`;
+  const subRef = doc(db, 'subscriptions', targetUid);
+  try {
+    return await runTransaction(db, async (tx) => {
+      const snap = await tx.get(subRef);
+      if (!snap.exists()) return null;
+      const sub = mapDocToSubscription(targetUid, snap.data() as Record<string, unknown>);
+      const nextDevices = sub.registeredDevices.filter((d) => d.id !== deviceId);
+      if (nextDevices.length === sub.registeredDevices.length) {
+        return sub;
+      }
+      tx.update(subRef, {
+        registeredDevices: nextDevices,
+        updatedAt: serverTimestamp(),
+      });
+      return {
+        ...sub,
+        registeredDevices: nextDevices,
+        updatedAt: new Date().toISOString(),
+      };
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, subPath);
   }
 }
 
@@ -592,6 +811,7 @@ export async function adminUpsertUserSubscription(
     status: SubscriptionStatus;
     offlineEnabled: boolean;
     maxRigs: number;
+    maxDevices: number;
     expiresAt: string | null;
     licenseKey?: string;
     notes: string;
@@ -604,11 +824,29 @@ export async function adminUpsertUserSubscription(
   const targetName = (target.displayName || targetEmail || 'Drilling Supervisor').slice(0, 120);
   const expiresTs = updates.expiresAt ? Timestamp.fromDate(new Date(updates.expiresAt)) : null;
   const maxRigs = Math.min(100, Math.max(1, Math.round(updates.maxRigs || 1)));
+  const maxDevices =
+    updates.plan === 'free'
+      ? 0
+      : Math.min(
+          50,
+          Math.max(
+            0,
+            Math.round(
+              typeof updates.maxDevices === 'number'
+                ? updates.maxDevices
+                : getDefaultMaxDevicesForPlan(updates.plan)
+            )
+          )
+        );
   const licenseKey = (updates.licenseKey || '').trim().toUpperCase().slice(0, 32);
   const notes = (updates.notes || '').slice(0, 500);
 
   try {
     const existing = await getDoc(subRef);
+    const existingDevices = existing.exists()
+      ? normalizeRegisteredDevices((existing.data() as Record<string, unknown>).registeredDevices)
+      : [];
+
     if (!existing.exists()) {
       await setDoc(subRef, {
         uid: target.uid,
@@ -619,6 +857,8 @@ export async function adminUpsertUserSubscription(
         offlineEnabled: updates.offlineEnabled,
         licenseKey,
         maxRigs,
+        maxDevices,
+        registeredDevices: [],
         expiresAt: expiresTs,
         notes,
         updatedBy: adminEmail,
@@ -634,6 +874,7 @@ export async function adminUpsertUserSubscription(
         offlineEnabled: updates.offlineEnabled,
         licenseKey,
         maxRigs,
+        maxDevices,
         expiresAt: expiresTs,
         notes,
         updatedBy: adminEmail,
@@ -650,6 +891,8 @@ export async function adminUpsertUserSubscription(
       offlineEnabled: updates.offlineEnabled,
       licenseKey,
       maxRigs,
+      maxDevices,
+      registeredDevices: existingDevices,
       expiresAt: updates.expiresAt,
       notes,
       updatedBy: adminEmail,
@@ -695,6 +938,7 @@ export async function adminCreateLicenseKey(
     plan: Exclude<SubscriptionPlan, 'free'>;
     durationDays: number;
     maxRigs: number;
+    maxDevices: number;
     issuedToEmail: string;
     notes: string;
   }
@@ -706,6 +950,10 @@ export async function adminCreateLicenseKey(
   const issuedToEmail = input.issuedToEmail.trim().toLowerCase().slice(0, 254);
   const durationDays = Math.min(3650, Math.max(0, Math.round(input.durationDays)));
   const maxRigs = Math.min(100, Math.max(1, Math.round(input.maxRigs || 1)));
+  const maxDevices = Math.min(
+    50,
+    Math.max(1, Math.round(input.maxDevices || getDefaultMaxDevicesForPlan(input.plan)))
+  );
   const notes = input.notes.trim().slice(0, 500);
 
   try {
@@ -714,6 +962,7 @@ export async function adminCreateLicenseKey(
       plan: input.plan,
       durationDays,
       maxRigs,
+      maxDevices,
       status: 'unused',
       issuedToEmail,
       redeemedByUid: '',
@@ -730,6 +979,7 @@ export async function adminCreateLicenseKey(
       plan: input.plan,
       durationDays,
       maxRigs,
+      maxDevices,
       status: 'unused',
       issuedToEmail,
       redeemedByUid: '',

@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Copy,
   KeyRound,
+  Laptop,
   Lock,
   Plus,
   RefreshCw,
@@ -19,20 +20,23 @@ import {
 import {
   adminCreateLicenseKey,
   adminDeleteLicenseKey,
+  adminRemoveUserDevice,
   adminRevokeLicenseKey,
   adminUpsertUserSubscription,
   fetchAdminLicenses,
   fetchAdminUsersAndSubscriptions,
 } from '../storage/firebaseSync';
 import {
+  getDefaultMaxDevicesForPlan,
+  getEffectiveMaxDevices,
   getPlanLabel,
-  hasActiveOfflineSubscription,
   isAdminEmail,
   isSubscriptionExpired,
 } from '../storage/offlineEntitlement';
 import {
   AdminUserDirectoryEntry,
   LicenseKeyRecord,
+  RegisteredDevice,
   SubscriptionPlan,
   SubscriptionStatus,
 } from '../types/operations';
@@ -54,6 +58,8 @@ interface EditTargetState {
   status: SubscriptionStatus;
   offlineEnabled: boolean;
   maxRigs: number;
+  maxDevices: number;
+  registeredDevices: RegisteredDevice[];
   expiresDate: string; // YYYY-MM-DD or '' for no expiry
   licenseKey: string;
   notes: string;
@@ -83,12 +89,16 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   // Edit User Modal
   const [editTarget, setEditTarget] = useState<EditTargetState | null>(null);
   const [savingUser, setSavingUser] = useState(false);
+  const [removingDeviceId, setRemovingDeviceId] = useState<string | null>(null);
 
   // New License Form
   const [newKeyPlan, setNewKeyPlan] =
     useState<Exclude<SubscriptionPlan, 'free'>>('pro_monthly');
   const [newKeyDays, setNewKeyDays] = useState<number>(30);
   const [newKeyMaxRigs, setNewKeyMaxRigs] = useState<number>(1);
+  const [newKeyMaxDevices, setNewKeyMaxDevices] = useState<number>(
+    getDefaultMaxDevicesForPlan('pro_monthly')
+  );
   const [newKeyEmail, setNewKeyEmail] = useState('');
   const [newKeyNotes, setNewKeyNotes] = useState('');
   const [creatingKey, setCreatingKey] = useState(false);
@@ -194,6 +204,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       status: sub?.status || 'inactive',
       offlineEnabled: sub ? sub.offlineEnabled : false,
       maxRigs: sub?.maxRigs || 1,
+      maxDevices: sub ? getEffectiveMaxDevices(sub, null) : 0,
+      registeredDevices: sub?.registeredDevices || [],
       expiresDate: sub?.expiresAt ? sub.expiresAt.slice(0, 10) : '',
       licenseKey: sub?.licenseKey || '',
       notes: sub?.notes || '',
@@ -222,6 +234,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           status: editTarget.status,
           offlineEnabled: editTarget.offlineEnabled,
           maxRigs: editTarget.maxRigs,
+          maxDevices: editTarget.maxDevices,
           expiresAt: expiresAtIso,
           licenseKey: editTarget.licenseKey,
           notes: editTarget.notes,
@@ -234,6 +247,30 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       setErrorMsg(err instanceof Error ? err.message : 'Failed to save subscription.');
     } finally {
       setSavingUser(false);
+    }
+  };
+
+  const handleRevokeUserDevice = async (deviceId: string, deviceLabel: string) => {
+    if (!editTarget || !editTarget.uid) return;
+    setRemovingDeviceId(deviceId);
+    setErrorMsg(null);
+    try {
+      const updated = await adminRemoveUserDevice(editTarget.uid, deviceId);
+      if (updated) {
+        setEditTarget((curr) =>
+          curr
+            ? { ...curr, registeredDevices: updated.registeredDevices }
+            : curr
+        );
+      }
+      setActionMsg(
+        `Revoked device "${deviceLabel}" for ${editTarget.email || editTarget.uid}.`
+      );
+      await loadAll();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to revoke registered device.');
+    } finally {
+      setRemovingDeviceId(null);
     }
   };
 
@@ -257,6 +294,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               status: 'active',
               offlineEnabled: true,
               maxRigs: entry.subscription?.maxRigs || 1,
+              maxDevices:
+                entry.subscription && entry.subscription.maxDevices > 0
+                  ? entry.subscription.maxDevices
+                  : getDefaultMaxDevicesForPlan('pro_monthly'),
               expiresAt: new Date(Date.now() + 30 * 86400 * 1000).toISOString(),
               licenseKey: entry.subscription?.licenseKey || 'ADMIN-DIRECT',
               notes: entry.subscription?.notes || 'Activated via Admin Quick Grant',
@@ -266,6 +307,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               status: 'suspended',
               offlineEnabled: false,
               maxRigs: 1,
+              maxDevices: 0,
               expiresAt: entry.subscription?.expiresAt || null,
               licenseKey: entry.subscription?.licenseKey || '',
               notes: entry.subscription?.notes || 'Offline access revoked by Admin',
@@ -292,6 +334,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         plan: newKeyPlan,
         durationDays: newKeyDays,
         maxRigs: newKeyMaxRigs,
+        maxDevices: newKeyMaxDevices,
         issuedToEmail: newKeyEmail,
         notes: newKeyNotes,
       });
@@ -349,6 +392,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 status: 'active',
                 offlineEnabled: true,
                 maxRigs: 1,
+                maxDevices: getDefaultMaxDevicesForPlan('pro_monthly'),
+                registeredDevices: [],
                 expiresDate: addDaysToIsoDate(30),
                 licenseKey: 'ADMIN-DIRECT',
                 notes: '',
@@ -499,6 +544,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   <th className="px-4 py-2.5 font-semibold">Plan</th>
                   <th className="px-4 py-2.5 font-semibold">Status</th>
                   <th className="px-4 py-2.5 font-semibold">Offline App</th>
+                  <th className="px-4 py-2.5 font-semibold">Devices</th>
                   <th className="px-4 py-2.5 font-semibold">Expires</th>
                   <th className="px-4 py-2.5 font-semibold">License Key</th>
                   <th className="px-4 py-2.5 font-semibold text-right">Actions</th>
@@ -507,13 +553,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                 {loading ? (
                   <tr>
-                    <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
+                    <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
                       Loading user directory from Firestore...
                     </td>
                   </tr>
                 ) : filteredUsers.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
+                    <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
                       No matching users found.
                     </td>
                   </tr>
@@ -598,6 +644,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         </td>
                         <td className="px-4 py-3 font-mono text-[11px] tabular-nums text-slate-600 dark:text-slate-300">
                           {isSelfAdmin
+                            ? 'Unlimited'
+                            : `${sub?.registeredDevices.length || 0} / ${sub ? getEffectiveMaxDevices(sub, null) : 0}`}
+                        </td>
+                        <td className="px-4 py-3 font-mono text-[11px] tabular-nums text-slate-600 dark:text-slate-300">
+                          {isSelfAdmin
                             ? 'Never'
                             : sub?.expiresAt
                               ? formatShortDate(sub.expiresAt.slice(0, 10))
@@ -653,7 +704,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         <div className="space-y-4">
           <form
             onSubmit={(e) => void handleCreateKey(e)}
-            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0E1520] p-4 grid grid-cols-1 sm:grid-cols-6 gap-3 items-end text-xs"
+            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0E1520] p-4 grid grid-cols-1 sm:grid-cols-4 lg:grid-cols-7 gap-3 items-end text-xs"
           >
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
@@ -666,6 +717,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   setNewKeyPlan(next);
                   if (next === 'pro_monthly') setNewKeyDays(30);
                   else if (next === 'pro_annual') setNewKeyDays(365);
+                  setNewKeyMaxDevices(getDefaultMaxDevicesForPlan(next));
                 }}
                 className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
               >
@@ -699,6 +751,20 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 max={100}
                 value={newKeyMaxRigs}
                 onChange={(e) => setNewKeyMaxRigs(Number(e.target.value) || 1)}
+                className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-mono text-xs"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                Max Devices
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={50}
+                value={newKeyMaxDevices}
+                onChange={(e) => setNewKeyMaxDevices(Math.max(1, Number(e.target.value) || 1))}
                 className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-mono text-xs"
               />
             </div>
@@ -786,7 +852,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           <div className="font-medium">{getPlanLabel(lic.plan)}</div>
                           <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
                             {lic.durationDays === 0 ? 'Lifetime' : `${lic.durationDays} days`} ·{' '}
-                            {lic.maxRigs} rig(s)
+                            {lic.maxRigs} rig(s) · {lic.maxDevices} device(s)
                           </div>
                         </td>
                         <td className="px-4 py-3">
@@ -866,8 +932,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       {/* EDIT / ASSIGN USER SUBSCRIPTION MODAL */}
       {editTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0E1520] shadow-2xl overflow-hidden">
-            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 px-5 py-3.5">
+          <div className="w-full max-w-md max-h-[90vh] flex flex-col rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0E1520] shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 px-5 py-3.5 shrink-0">
               <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                 {editTarget.isNewUid
                   ? 'Assign Subscription by User UID'
@@ -884,7 +950,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
             <form
               onSubmit={(e) => void handleSaveUserSubscription(e)}
-              className="p-5 space-y-3.5 text-xs"
+              className="p-5 space-y-3.5 text-xs overflow-y-auto"
             >
               {editTarget.isNewUid ? (
                 <>
@@ -956,14 +1022,15 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         plan: nextPlan,
                         offlineEnabled: nextPlan !== 'free',
                         status: nextPlan === 'free' ? 'inactive' : 'active',
+                        maxDevices: getDefaultMaxDevicesForPlan(nextPlan),
                       });
                     }}
                     className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5"
                   >
                     <option value="free">Free (Online Only)</option>
-                    <option value="pro_monthly">Pro Monthly</option>
-                    <option value="pro_annual">Pro Annual</option>
-                    <option value="rig_enterprise">Rig Enterprise</option>
+                    <option value="pro_monthly">Pro Monthly (1 device)</option>
+                    <option value="pro_annual">Pro Annual (2 devices)</option>
+                    <option value="rig_enterprise">Rig Enterprise (5 devices)</option>
                   </select>
                 </div>
 
@@ -1014,7 +1081,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 </div>
               </label>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Max Rigs
@@ -1030,12 +1097,30 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         maxRigs: Number(e.target.value) || 1,
                       })
                     }
-                    className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 font-mono"
+                    className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-mono"
                   />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Expiry Date (Blank = Never)
+                    Max Devices
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={50}
+                    value={editTarget.maxDevices}
+                    onChange={(e) =>
+                      setEditTarget({
+                        ...editTarget,
+                        maxDevices: Math.max(0, Math.min(50, Number(e.target.value) || 0)),
+                      })
+                    }
+                    className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Expiry Date
                   </label>
                   <input
                     type="date"
@@ -1043,7 +1128,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     onChange={(e) =>
                       setEditTarget({ ...editTarget, expiresDate: e.target.value })
                     }
-                    className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-mono"
+                    className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 font-mono"
                   />
                 </div>
               </div>
@@ -1071,6 +1156,53 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   </button>
                 ))}
               </div>
+
+              {!editTarget.isNewUid && (
+                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-100">
+                      <Laptop className="w-3.5 h-3.5 text-amber-500" />
+                      Registered Offline Devices
+                    </span>
+                    <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                      {editTarget.registeredDevices.length} / {editTarget.maxDevices}
+                    </span>
+                  </div>
+                  {editTarget.registeredDevices.length === 0 ? (
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      No devices registered by this user yet.
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {editTarget.registeredDevices.map((dev) => (
+                        <div
+                          key={dev.id}
+                          className="flex items-center justify-between gap-2 rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B111A] px-2.5 py-1.5"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                              {dev.label}
+                            </div>
+                            <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate">
+                              {dev.platform} ·{' '}
+                              {dev.registeredAt ? formatShortDate(dev.registeredAt.slice(0, 10)) : '—'}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={!isOnline || removingDeviceId === dev.id}
+                            onClick={() => void handleRevokeUserDevice(dev.id, dev.label)}
+                            className="inline-flex items-center gap-1 rounded border border-rose-500/40 px-2 py-0.5 text-[10px] font-semibold text-rose-600 dark:text-rose-300 hover:bg-rose-500/10 disabled:opacity-40 cursor-pointer shrink-0"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            {removingDeviceId === dev.id ? 'Revoking...' : 'Revoke'}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div>
                 <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">

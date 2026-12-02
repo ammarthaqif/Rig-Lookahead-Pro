@@ -97,7 +97,7 @@
     },
     "UserSubscription": {
       "title": "UserSubscription",
-      "description": "Admin-managed or license-redeemed subscription record controlling paid offline app download & install entitlement.",
+      "description": "Admin-managed or license-redeemed subscription record controlling paid offline app download, device limits, and install entitlement.",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
@@ -108,6 +108,8 @@
         "offlineEnabled": { "type": "boolean" },
         "licenseKey": { "type": "string", "maxLength": 32 },
         "maxRigs": { "type": "number" },
+        "maxDevices": { "type": "number" },
+        "registeredDevices": { "type": "array" },
         "expiresAt": { "type": "string", "format": "date-time" },
         "notes": { "type": "string", "maxLength": 500 },
         "updatedBy": { "type": "string", "maxLength": 254 },
@@ -139,6 +141,7 @@
         "plan": { "type": "string", "enum": ["pro_monthly", "pro_annual", "rig_enterprise"] },
         "durationDays": { "type": "number" },
         "maxRigs": { "type": "number" },
+        "maxDevices": { "type": "number" },
         "status": { "type": "string", "enum": ["unused", "redeemed", "revoked"] },
         "issuedToEmail": { "type": "string", "maxLength": 254 },
         "redeemedByUid": { "type": "string", "maxLength": 128 },
