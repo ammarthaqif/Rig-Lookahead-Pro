@@ -239,6 +239,7 @@ function buildSanitizedShareFields(
       asOfDate: state.project.asOfDate,
       autoAdvanceMidnight: state.project.autoAdvanceMidnight,
       lastAutoAdvanceCheckDate: state.project.lastAutoAdvanceCheckDate,
+      customTransportTypes: state.project.customTransportTypes || [],
     },
     horizon,
     activities: state.activities.slice(0, 1000),

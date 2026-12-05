@@ -24,12 +24,14 @@
 @media print {
   @page {
     size: A4 landscape;
-    margin: 10mm 12mm;
+    margin: 5mm;
   }
 
   html, body {
     background: #ffffff !important;
     color: #0f172a !important;
+    margin: 0 !important;
+    padding: 0 !important;
     font-size: 10pt !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
@@ -51,6 +53,44 @@
   .print-avoid-break {
     break-inside: avoid;
     page-break-inside: avoid;
+  }
+
+  .lookahead-print-page {
+    width: var(--print-w, 990px) !important;
+    height: var(--print-h, 712px) !important;
+    overflow: hidden !important;
+    margin: 0 auto !important;
+    padding: 0 !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .lookahead-print-inner {
+    width: 1260px !important;
+    min-width: 1260px !important;
+    transform: scale(var(--print-scale, 0.72));
+    transform-origin: top left;
+  }
+
+  .print-bw,
+  .print-bw * {
+    background-color: #ffffff !important;
+    color: #000000 !important;
+    border-color: #1e293b !important;
+  }
+
+  .print-bw .print-bw-band {
+    background-color: #f1f5f9 !important;
+    color: #000000 !important;
+  }
+
+  .print-bw .print-bw-wx {
+    border-width: 1.5px !important;
+    border-color: #000000 !important;
+  }
+
+  .print-left-align {
+    text-align: left !important;
   }
 
   table {

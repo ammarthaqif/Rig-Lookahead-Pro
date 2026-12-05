@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
   ClipboardPaste,
@@ -17,6 +17,7 @@ import {
 } from '../types/operations';
 import {
   findMatchingColumn,
+  inferDsvColumnsFromContent,
   parseDurationToHours,
   parseExcelWorkbook,
 } from '../utils/excelImportUtils';
@@ -27,6 +28,7 @@ interface DsvImportModalProps {
   state: CampaignState;
   isPaidUser?: boolean;
   freeRowLimit?: number;
+  initialClipboardText?: string;
   onOpenSubscriptionModal?: () => void;
   onImportActivities: (activities: DrillingActivity[], mode: 'append' | 'replace') => void;
   onClose: () => void;
@@ -71,10 +73,18 @@ function inferRowKind(
   return 'operation';
 }
 
+interface SheetEntry {
+  headers: string[];
+  rows: Record<string, unknown>[];
+  hasHeaderRow?: boolean;
+  columnSamples?: Record<string, string>;
+}
+
 export const DsvImportModal: React.FC<DsvImportModalProps> = ({
   state,
   isPaidUser = false,
   freeRowLimit = FREE_DSV_ACTIVITY_LIMIT,
+  initialClipboardText,
   onOpenSubscriptionModal,
   onImportActivities,
   onClose,
@@ -83,9 +93,7 @@ export const DsvImportModal: React.FC<DsvImportModalProps> = ({
   const [fileName, setFileName] = useState('');
   const [sheetNames, setSheetNames] = useState<string[]>([]);
   const [selectedSheet, setSelectedSheet] = useState('');
-  const [rawSheets, setRawSheets] = useState<
-    Record<string, { headers: string[]; rows: Record<string, unknown>[] }>
-  >({});
+  const [rawSheets, setRawSheets] = useState<Record<string, SheetEntry>>({});
 
   // Column mappings
   const [colDesc, setColDesc] = useState('');
@@ -106,7 +114,8 @@ export const DsvImportModal: React.FC<DsvImportModalProps> = ({
   const [anchorDate, setAnchorDate] = useState(state.project.asOfDate);
   const [parseError, setParseError] = useState<string | null>(null);
 
-  const buildDrafts = (
+  const buildDrafts = useCallback(
+    (
     rows: Record<string, unknown>[],
     m: {
       desc: string;
@@ -169,35 +178,45 @@ export const DsvImportModal: React.FC<DsvImportModalProps> = ({
       .filter((x): x is ParsedDsvDraft => x !== null);
 
     setDrafts(parsed);
-  };
+  },
+    []
+  );
 
-  const applySheet = (
-    name: string,
-    sheetsMap: Record<string, { headers: string[]; rows: Record<string, unknown>[] }>
-  ) => {
+  const applySheet = (name: string, sheetsMap: Record<string, SheetEntry>) => {
     setSelectedSheet(name);
     const sheet = sheetsMap[name];
     if (!sheet) return;
     const h = sheet.headers;
+    const inferred = inferDsvColumnsFromContent(h, sheet.rows);
     const m = {
-      desc: findMatchingColumn(h, [
-        'Operation Description',
-        'Operation',
-        'Activity Description',
-        'Activity',
-        'Description',
-        'Task',
-      ]),
-      afe: findMatchingColumn(h, ['AFE Time (hrs)', 'AFE Time', 'AFE Hrs', 'AFE', 'Planned Hrs', 'Plan Hrs']),
-      actual: findMatchingColumn(h, [
-        'Actual Time (hrs)',
-        'Actual Time',
-        'Actual Hrs',
-        'Actual',
-        'Duration',
-        'Hours',
-        'Hrs',
-      ]),
+      desc:
+        findMatchingColumn(h, [
+          'Operation Description',
+          'Operation',
+          'Activity Description',
+          'Activity',
+          'Description',
+          'Task',
+        ]) || inferred.desc,
+      afe:
+        findMatchingColumn(h, [
+          'AFE Time (hrs)',
+          'AFE Time',
+          'AFE Hrs',
+          'AFE',
+          'Planned Hrs',
+          'Plan Hrs',
+        ]) || inferred.afe,
+      actual:
+        findMatchingColumn(h, [
+          'Actual Time (hrs)',
+          'Actual Time',
+          'Actual Hrs',
+          'Actual',
+          'Duration',
+          'Hours',
+          'Hrs',
+        ]) || inferred.actual,
       actEst: findMatchingColumn(h, ['ACT / EST', 'ACT/EST', 'Type', 'Basis']),
       kind: findMatchingColumn(h, ['Row Type', 'Row Kind', 'Kind', 'Category']),
       holeSection: findMatchingColumn(h, ['Hole Section', 'Section', 'Phase']),
@@ -214,7 +233,6 @@ export const DsvImportModal: React.FC<DsvImportModalProps> = ({
       ]),
     };
 
-    // Fallback: if 2+ columns and desc failed to match, pick first text-heavy column
     if (!m.desc && h.length > 0) m.desc = h[0];
 
     setColDesc(m.desc);
@@ -229,6 +247,36 @@ export const DsvImportModal: React.FC<DsvImportModalProps> = ({
     setColComment(m.comment);
     buildDrafts(sheet.rows, m);
   };
+
+  useEffect(() => {
+    if (!selectedSheet || !rawSheets[selectedSheet]) return;
+    buildDrafts(rawSheets[selectedSheet].rows, {
+      desc: colDesc,
+      afe: colAfe,
+      actual: colActual,
+      actEst: colActEst,
+      kind: colKind,
+      holeSection: colHoleSection,
+      ilt: colIlt,
+      npt: colNpt,
+      offline: colOffline,
+      comment: colComment,
+    });
+  }, [
+    buildDrafts,
+    rawSheets,
+    selectedSheet,
+    colDesc,
+    colAfe,
+    colActual,
+    colActEst,
+    colKind,
+    colHoleSection,
+    colIlt,
+    colNpt,
+    colOffline,
+    colComment,
+  ]);
 
   const handleFileUpload = async (file: File) => {
     setParseError(null);
@@ -247,12 +295,9 @@ export const DsvImportModal: React.FC<DsvImportModalProps> = ({
     }
   };
 
-  const handleClipboardParsed = (parsed: {
-    headers: string[];
-    rows: Record<string, unknown>[];
-  }) => {
+  const handleClipboardParsed = (parsed: SheetEntry) => {
     setParseError(null);
-    const sheets = { 'Clipboard Paste': parsed };
+    const sheets: Record<string, SheetEntry> = { 'Clipboard Paste': parsed };
     setFileName('Clipboard Paste');
     setSheetNames(['Clipboard Paste']);
     setRawSheets(sheets);
@@ -368,7 +413,17 @@ export const DsvImportModal: React.FC<DsvImportModalProps> = ({
     onClose();
   };
 
-  const currentHeaders = selectedSheet ? rawSheets[selectedSheet]?.headers || [] : [];
+  const activeSheet = selectedSheet ? rawSheets[selectedSheet] : undefined;
+  const currentHeaders = activeSheet?.headers || [];
+  const getColumnSample = (header: string): string => {
+    if (!activeSheet) return '';
+    if (activeSheet.columnSamples?.[header]) return activeSheet.columnSamples[header];
+    for (const row of activeSheet.rows) {
+      const val = String(row[header] ?? '').trim();
+      if (val) return val;
+    }
+    return '';
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 overflow-y-auto">
@@ -470,7 +525,8 @@ export const DsvImportModal: React.FC<DsvImportModalProps> = ({
 
           {sourceTab === 'clipboard' ? (
             <SpreadsheetPasteBox
-              formatHint="Recommended columns: Operation Description | AFE Time (hrs) | Actual Time (hrs) | ACT / EST | ILT Time | NPT | OFFLINE | Comment"
+              formatHint="Copy any range from Excel (with or without headers) and paste below — you can assign Operation Description and AFE Time columns right underneath."
+              initialText={initialClipboardText}
               onParsed={handleClipboardParsed}
             />
           ) : (
@@ -520,56 +576,73 @@ export const DsvImportModal: React.FC<DsvImportModalProps> = ({
                     ))}
                   </select>
                 </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    buildDrafts(rawSheets[selectedSheet]?.rows || [], {
-                      desc: colDesc,
-                      afe: colAfe,
-                      actual: colActual,
-                      actEst: colActEst,
-                      kind: colKind,
-                      holeSection: colHoleSection,
-                      ilt: colIlt,
-                      npt: colNpt,
-                      offline: colOffline,
-                      comment: colComment,
-                    })
-                  }
-                  className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1 font-semibold hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
-                >
-                  Re-apply Mapping
-                </button>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Selecting any column below updates the preview immediately.
+                </span>
               </div>
+
+              {currentHeaders.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {currentHeaders.map((h) => {
+                    const sample = getColumnSample(h);
+                    return (
+                      <span
+                        key={h}
+                        className="inline-flex items-center gap-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-0.5 text-[10px] text-slate-600 dark:text-slate-300"
+                      >
+                        <strong className="text-slate-900 dark:text-slate-100">{h}:</strong>
+                        <span className="truncate max-w-[160px] font-mono">
+                          {sample || '(empty)'}
+                        </span>
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
 
               <div className="grid grid-cols-2 md:grid-cols-5 gap-2.5">
                 {[
-                  { label: 'Operation Description *', val: colDesc, set: setColDesc },
-                  { label: 'AFE Time (hrs)', val: colAfe, set: setColAfe },
-                  { label: 'Actual Time (hrs)', val: colActual, set: setColActual },
-                  { label: 'ACT / EST', val: colActEst, set: setColActEst },
-                  { label: 'Comment / Equipment', val: colComment, set: setColComment },
-                  { label: 'Row Type (Op/Sec/WOW)', val: colKind, set: setColKind },
-                  { label: 'Hole Section', val: colHoleSection, set: setColHoleSection },
-                  { label: 'ILT Time (hrs)', val: colIlt, set: setColIlt },
-                  { label: 'NPT (hrs)', val: colNpt, set: setColNpt },
-                  { label: 'OFFLINE Note', val: colOffline, set: setColOffline },
+                  { label: 'Operation Description *', val: colDesc, set: setColDesc, primary: true },
+                  { label: 'AFE Time (hrs)', val: colAfe, set: setColAfe, primary: true },
+                  { label: 'Actual Time (hrs)', val: colActual, set: setColActual, primary: false },
+                  { label: 'ACT / EST', val: colActEst, set: setColActEst, primary: false },
+                  { label: 'Comment / Equipment', val: colComment, set: setColComment, primary: false },
+                  { label: 'Row Type (Op/Sec/WOW)', val: colKind, set: setColKind, primary: false },
+                  { label: 'Hole Section', val: colHoleSection, set: setColHoleSection, primary: false },
+                  { label: 'ILT Time (hrs)', val: colIlt, set: setColIlt, primary: false },
+                  { label: 'NPT (hrs)', val: colNpt, set: setColNpt, primary: false },
+                  { label: 'OFFLINE Note', val: colOffline, set: setColOffline, primary: false },
                 ].map((f) => (
                   <div key={f.label}>
-                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    <label
+                      className={`block text-[11px] mb-1 ${
+                        f.primary
+                          ? 'font-bold text-amber-700 dark:text-amber-300'
+                          : 'font-medium text-slate-600 dark:text-slate-400'
+                      }`}
+                    >
                       {f.label}
                     </label>
                     <select
                       value={f.val}
                       onChange={(e) => f.set(e.target.value)}
-                      className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1"
+                      className={`w-full rounded border bg-white dark:bg-slate-900 px-2 py-1 ${
+                        f.primary
+                          ? 'border-amber-500/60 ring-1 ring-amber-500/30 font-semibold'
+                          : 'border-slate-300 dark:border-slate-700'
+                      }`}
                     >
                       <option value="">-- Not Mapped --</option>
-                      {currentHeaders.map((h) => (
-                        <option key={h} value={h}>
-                          {h}
-                        </option>
-                      ))}
+                      {currentHeaders.map((h) => {
+                        const sample = getColumnSample(h);
+                        const shortSample =
+                          sample.length > 24 ? `${sample.slice(0, 24)}…` : sample;
+                        return (
+                          <option key={h} value={h}>
+                            {shortSample ? `${h} — "${shortSample}"` : h}
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
                 ))}

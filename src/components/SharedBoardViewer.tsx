@@ -85,7 +85,7 @@ export const SharedBoardViewer: React.FC<SharedBoardViewerProps> = ({ shortCode 
   const activeHorizon = horizonOverride ?? payload.horizon ?? 14;
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-[#0B111A] dark:text-slate-100">
+    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-[#0B111A] dark:text-slate-100 print:min-h-0 print:block print:bg-white">
       <header className="no-print sticky top-0 z-30 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#0E1520]/95 backdrop-blur px-4 lg:px-6 h-14 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <span className="font-display text-lg font-bold tracking-tight">
@@ -129,7 +129,7 @@ export const SharedBoardViewer: React.FC<SharedBoardViewerProps> = ({ shortCode 
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 lg:px-6 py-5 print:p-0 print:max-w-none">
+      <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 lg:px-6 py-5 print:p-0 print:m-0 print:max-w-none print:flex-none">
         <LookaheadBoardView
           state={syntheticState}
           horizon={activeHorizon}

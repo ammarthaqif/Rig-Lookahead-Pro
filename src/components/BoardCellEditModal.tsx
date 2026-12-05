@@ -10,6 +10,12 @@ import {
 } from '../types/operations';
 import { DailyPobSummary } from '../engine/lookaheadEngine';
 import { formatLongDayColumnHeader } from '../utils/dateUtils';
+import {
+  getAllCrewTransportOptions,
+  getAllVesselTypeOptions,
+  inferCrewRouteGroupAndTone,
+  mergeUniqueTransportTypes,
+} from '../utils/transportTypes';
 
 export type BoardEditModalMode = 'TO_RIG' | 'FROM_RIG' | 'CREWCHANGE' | 'VESSELS';
 
@@ -18,6 +24,7 @@ interface BoardCellEditModalProps {
   date: string;
   state: CampaignState;
   dayPob?: DailyPobSummary;
+  onUpdateCustomTransportTypes?: (types: string[]) => void;
   onClose: () => void;
   onSaveEquipmentDay: (
     date: string,
@@ -40,6 +47,7 @@ export const BoardCellEditModal: React.FC<BoardCellEditModalProps> = ({
   date,
   state,
   dayPob,
+  onUpdateCustomTransportTypes,
   onClose,
   onSaveEquipmentDay,
   onSaveVesselsDay,
@@ -66,6 +74,26 @@ export const BoardCellEditModal: React.FC<BoardCellEditModalProps> = ({
     mode === 'CREWCHANGE'
       ? state.pobMovements.filter((p) => p.date === date).map((p) => ({ ...p }))
       : []
+  );
+  const [newTransportInput, setNewTransportInput] = useState('');
+
+  const crewTransportOptions = useMemo(
+    () =>
+      mergeUniqueTransportTypes([
+        ...getAllCrewTransportOptions(state),
+        ...crewItems.map((c) => c.transportMode),
+      ]),
+    [state, crewItems]
+  );
+
+  const carrierOptions = useMemo(
+    () =>
+      mergeUniqueTransportTypes([
+        ...state.vessels.map((v) => v.name),
+        ...getAllVesselTypeOptions(state),
+        ...getAllCrewTransportOptions(state),
+      ]),
+    [state]
   );
 
   // Live POB preview inside Crewchange modal
@@ -235,8 +263,8 @@ export const BoardCellEditModal: React.FC<BoardCellEditModalProps> = ({
           {(mode === 'TO_RIG' || mode === 'FROM_RIG') && (
             <>
               <datalist id="board-vessels-list">
-                {state.vessels.map((v) => (
-                  <option key={v.id} value={v.name} />
+                {carrierOptions.map((name) => (
+                  <option key={name} value={name} />
                 ))}
               </datalist>
 
@@ -299,22 +327,47 @@ export const BoardCellEditModal: React.FC<BoardCellEditModalProps> = ({
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                         <div>
                           <label className="block text-[11px] text-slate-500 mb-1">
-                            Vessel / Carrier Name
+                            Vessel / Transport Carrier
                           </label>
-                          <input
-                            type="text"
-                            list="board-vessels-list"
-                            value={item.vesselName}
-                            onChange={(e) =>
-                              setEquipItems((prev) =>
-                                prev.map((p) =>
-                                  p.id === item.id ? { ...p, vesselName: e.target.value } : p
+                          <div className="flex gap-1.5">
+                            <select
+                              value={carrierOptions.includes(item.vesselName) ? item.vesselName : '__custom__'}
+                              onChange={(e) => {
+                                if (e.target.value !== '__custom__') {
+                                  const nextName = e.target.value;
+                                  setEquipItems((prev) =>
+                                    prev.map((p) =>
+                                      p.id === item.id ? { ...p, vesselName: nextName } : p
+                                    )
+                                  );
+                                }
+                              }}
+                              className="w-36 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1.5 text-xs"
+                            >
+                              {carrierOptions.map((opt) => (
+                                <option key={opt} value={opt}>
+                                  {opt}
+                                </option>
+                              ))}
+                              {!carrierOptions.includes(item.vesselName) && (
+                                <option value="__custom__">Custom</option>
+                              )}
+                            </select>
+                            <input
+                              type="text"
+                              list="board-vessels-list"
+                              value={item.vesselName}
+                              onChange={(e) =>
+                                setEquipItems((prev) =>
+                                  prev.map((p) =>
+                                    p.id === item.id ? { ...p, vesselName: e.target.value } : p
+                                  )
                                 )
-                              )
-                            }
-                            placeholder="e.g. Supply Vessel Bravo, Supply Vessel Echo"
-                            className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs"
-                          />
+                              }
+                              placeholder="Vessel / Transport name"
+                              className="flex-1 min-w-0 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs"
+                            />
+                          </div>
                         </div>
                         <div>
                           <label className="block text-[11px] text-slate-500 mb-1">
@@ -385,6 +438,32 @@ export const BoardCellEditModal: React.FC<BoardCellEditModalProps> = ({
                       key={vp.id}
                       className="flex flex-wrap items-center gap-2 rounded border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-2.5 text-xs"
                     >
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          if (!e.target.value) return;
+                          const chosen = e.target.value;
+                          setVesselItems((prev) =>
+                            prev.map((p) =>
+                              p.id === vp.id
+                                ? {
+                                    ...p,
+                                    vesselName: chosen,
+                                    statusText: `${chosen} @ ${state.rig.rigName}`,
+                                  }
+                                : p
+                            )
+                          );
+                        }}
+                        className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1.5 text-xs"
+                      >
+                        <option value="">Insert vessel / transport…</option>
+                        {carrierOptions.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
                       <input
                         type="text"
                         value={vp.statusText}
@@ -451,6 +530,40 @@ export const BoardCellEditModal: React.FC<BoardCellEditModalProps> = ({
                 ))}
               </datalist>
 
+              {onUpdateCustomTransportTypes && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 px-3 py-2 text-xs">
+                  <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    Need another transport option (e.g. AHTS, Chopper, Barge, LCT)?
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={newTransportInput}
+                      onChange={(e) => setNewTransportInput(e.target.value)}
+                      placeholder="New transport type..."
+                      className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const trimmed = newTransportInput.trim();
+                        if (!trimmed) return;
+                        onUpdateCustomTransportTypes(
+                          mergeUniqueTransportTypes([
+                            ...(state.project.customTransportTypes || []),
+                            trimmed,
+                          ])
+                        );
+                        setNewTransportInput('');
+                      }}
+                      className="inline-flex items-center gap-1 rounded bg-slate-900 dark:bg-amber-500 px-2.5 py-1 text-[11px] font-semibold text-white dark:text-slate-950 cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" /> Add Type
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {crewItems.length === 0 ? (
                 <div className="rounded border border-dashed border-slate-300 dark:border-slate-700 py-8 text-center text-xs text-slate-500">
                   No crew change entries on {date}. Click &ldquo;Add Crew Row&rdquo; below to update ON / OFF pax directly.
@@ -462,7 +575,7 @@ export const BoardCellEditModal: React.FC<BoardCellEditModalProps> = ({
                       key={entry.id}
                       className="grid grid-cols-12 gap-2 items-center rounded border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-2.5 text-xs"
                     >
-                      <div className="col-span-12 sm:col-span-4">
+                      <div className="col-span-12 sm:col-span-3">
                         <label className="block text-[10px] text-slate-500 mb-0.5">
                           Group Banner (Route)
                         </label>
@@ -484,29 +597,56 @@ export const BoardCellEditModal: React.FC<BoardCellEditModalProps> = ({
 
                       <div className="col-span-6 sm:col-span-2">
                         <label className="block text-[10px] text-slate-500 mb-0.5">
-                          Mode / Tone
+                          Transport
                         </label>
                         <select
-                          value={`${entry.transportMode}|${entry.groupTone}`}
+                          value={entry.transportMode}
                           onChange={(e) => {
-                            const [tMode, tone] = e.target.value.split('|') as [
-                              TransportMode,
-                              CrewGroupTone,
-                            ];
+                            const tMode = e.target.value as TransportMode;
+                            const inferred = inferCrewRouteGroupAndTone(tMode);
                             setCrewItems((prev) =>
                               prev.map((p) =>
                                 p.id === entry.id
-                                  ? { ...p, transportMode: tMode, groupTone: tone }
+                                  ? {
+                                      ...p,
+                                      transportMode: tMode,
+                                      groupTone: inferred.groupTone,
+                                      routeGroup: p.routeGroup || inferred.routeGroup,
+                                    }
                                   : p
                               )
                             );
                           }}
                           className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-1.5 py-1 text-xs"
                         >
-                          <option value="FCB|green">FCB (Green)</option>
-                          <option value="Chopper|blue">Chopper (Blue)</option>
-                          <option value="FCB|red">FCB Final (Red)</option>
-                          <option value="Vessel/Other|cyan">Vessel (Cyan)</option>
+                          {crewTransportOptions.map((opt) => (
+                            <option key={opt} value={opt}>
+                              {opt}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="col-span-6 sm:col-span-1">
+                        <label className="block text-[10px] text-slate-500 mb-0.5">
+                          Tone
+                        </label>
+                        <select
+                          value={entry.groupTone}
+                          onChange={(e) => {
+                            const tone = e.target.value as CrewGroupTone;
+                            setCrewItems((prev) =>
+                              prev.map((p) =>
+                                p.id === entry.id ? { ...p, groupTone: tone } : p
+                              )
+                            );
+                          }}
+                          className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-1 py-1 text-xs"
+                        >
+                          <option value="green">Green</option>
+                          <option value="blue">Blue</option>
+                          <option value="red">Red</option>
+                          <option value="cyan">Cyan</option>
                         </select>
                       </div>
 

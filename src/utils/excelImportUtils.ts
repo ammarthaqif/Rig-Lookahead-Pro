@@ -166,27 +166,155 @@ function parseDelimitedMatrix(text: string, delimiter: string): string[][] {
   return rows;
 }
 
+function indexToExcelColLetter(idx: number): string {
+  let n = idx;
+  let label = '';
+  while (n >= 0) {
+    label = String.fromCharCode((n % 26) + 65) + label;
+    n = Math.floor(n / 26) - 1;
+  }
+  return label;
+}
+
+const KNOWN_HEADER_TERMS = [
+  'operation',
+  'description',
+  'activity',
+  'afe',
+  'actual',
+  'time',
+  'hrs',
+  'hours',
+  'duration',
+  'act/est',
+  'ilt',
+  'npt',
+  'offline',
+  'comment',
+  'remarks',
+  'equipment',
+  'date',
+  'type',
+  'kind',
+  'section',
+  'phase',
+  'vessel',
+  'mode',
+  'route',
+  'company',
+  'contractor',
+  'qty',
+  'quantity',
+  'unit',
+  'lead',
+  'start',
+  'cum',
+  'status',
+  'weather',
+  'role',
+  'pax',
+  'on',
+  'off',
+  'notes',
+  'direction',
+];
+
+function isNumericOrDurationCell(val: string): boolean {
+  const s = val.trim();
+  if (!s) return false;
+  if (/^\d{1,4}(\.\d+)?$/.test(s)) return true;
+  if (/^\d{1,3}:\d{2}(:\d{2})?$/.test(s)) return true;
+  if (/^\d+(\.\d+)?\s*(h|hr|hrs|hour|hours)$/i.test(s)) return true;
+  return false;
+}
+
+function isDateLikeCell(val: string): boolean {
+  const s = val.trim();
+  if (!s) return false;
+  return (
+    /^\d{4}-\d{2}-\d{2}$/.test(s) ||
+    /^\d{1,2}[/-]\d{1,2}[/-]\d{2,4}$/.test(s) ||
+    /^\d{1,2}[-\s][A-Za-z]{3}[-\s]\d{2,4}$/.test(s)
+  );
+}
+
+export function detectHeaderRowInMatrix(matrix: string[][]): boolean {
+  if (matrix.length <= 1) return false;
+
+  const firstRow = matrix[0].map((c) => c.trim()).filter(Boolean);
+  if (firstRow.length === 0) return false;
+
+  // If any cell in the first row looks like a number, duration, or date, Row 1 is data!
+  if (firstRow.some((cell) => isNumericOrDurationCell(cell) || isDateLikeCell(cell))) {
+    return false;
+  }
+
+  let headerKeywordHits = 0;
+  let longTextHits = 0;
+
+  for (const cell of firstRow) {
+    const low = cell.toLowerCase();
+    const norm = low.replace(/[^a-z0-9/]/g, ' ').trim();
+    const matchesHeader = KNOWN_HEADER_TERMS.some(
+      (kw) => norm === kw || (cell.length <= 32 && norm.includes(kw))
+    );
+    if (matchesHeader) {
+      headerKeywordHits++;
+    }
+    if (cell.length > 36) {
+      longTextHits++;
+    }
+  }
+
+  if (longTextHits > 0 && headerKeywordHits < 2) {
+    return false;
+  }
+
+  if (firstRow.length === 1) {
+    return headerKeywordHits >= 1;
+  }
+
+  return headerKeywordHits >= 2 || (headerKeywordHits >= 1 && firstRow.length <= 2);
+}
+
+export interface ParsedClipboardResult {
+  headers: string[];
+  rows: Record<string, unknown>[];
+  hasHeaderRow: boolean;
+  columnSamples: Record<string, string>;
+}
+
 export function parseClipboardTable(
   rawText: string,
-  hasHeaderRow = true
-): { headers: string[]; rows: Record<string, unknown>[] } {
-  const normalized = rawText.trim();
-  if (!normalized) return { headers: [], rows: [] };
+  hasHeaderRow: boolean | 'auto' = 'auto'
+): ParsedClipboardResult {
+  // Preserve leading/trailing tabs on row 1 so empty left-edge Excel cells don't shift columns
+  const normalized = rawText.replace(/^[\r\n]+|[\r\n]+$/g, '');
+  if (!normalized.trim()) {
+    return { headers: [], rows: [], hasHeaderRow: false, columnSamples: {} };
+  }
 
   const delimiter = detectDelimiter(normalized);
   const matrix = parseDelimitedMatrix(normalized, delimiter);
-  if (matrix.length === 0) return { headers: [], rows: [] };
+  if (matrix.length === 0) {
+    return { headers: [], rows: [], hasHeaderRow: false, columnSamples: {} };
+  }
 
   const maxCols = matrix.reduce((m, r) => Math.max(m, r.length), 0);
-  if (maxCols === 0) return { headers: [], rows: [] };
+  if (maxCols === 0) {
+    return { headers: [], rows: [], hasHeaderRow: false, columnSamples: {} };
+  }
+
+  const resolvedHasHeader =
+    hasHeaderRow === 'auto' ? detectHeaderRowInMatrix(matrix) : hasHeaderRow;
 
   let headers: string[] = [];
   let dataStartIdx = 0;
 
-  if (hasHeaderRow && matrix.length >= 1) {
+  if (resolvedHasHeader && matrix.length >= 1) {
     const seen = new Set<string>();
     headers = Array.from({ length: maxCols }, (_, i) => {
-      const raw = (matrix[0][i] || '').trim() || `Column ${i + 1}`;
+      const raw = (matrix[0][i] || '').trim() || `Column ${indexToExcelColLetter(i)}`;
       let unique = raw;
       let n = 2;
       while (seen.has(unique)) {
@@ -197,21 +325,83 @@ export function parseClipboardTable(
     });
     dataStartIdx = 1;
   } else {
-    headers = Array.from({ length: maxCols }, (_, i) => `Column ${i + 1}`);
+    headers = Array.from({ length: maxCols }, (_, i) => `Column ${indexToExcelColLetter(i)}`);
     dataStartIdx = 0;
   }
 
   const rows: Record<string, unknown>[] = [];
+  const columnSamples: Record<string, string> = {};
+
   for (let r = dataStartIdx; r < matrix.length; r++) {
     const cells = matrix[r];
     const obj: Record<string, unknown> = {};
     headers.forEach((h, cIdx) => {
-      obj[h] = cells[cIdx] ?? '';
+      const val = cells[cIdx] ?? '';
+      obj[h] = val;
+      if (!columnSamples[h] && val.trim() !== '') {
+        columnSamples[h] = val.trim();
+      }
     });
     rows.push(obj);
   }
 
-  return { headers, rows };
+  return { headers, rows, hasHeaderRow: resolvedHasHeader, columnSamples };
+}
+
+export function inferDsvColumnsFromContent(
+  headers: string[],
+  rows: Record<string, unknown>[]
+): { desc: string; afe: string; actual: string } {
+  if (headers.length === 0 || rows.length === 0) {
+    return { desc: '', afe: '', actual: '' };
+  }
+
+  const sampleRows = rows.slice(0, 25);
+  const stats = headers.map((h) => {
+    let nonEmpty = 0;
+    let numericCount = 0;
+    let textLenSum = 0;
+    let dateCount = 0;
+    let shortCodeCount = 0;
+
+    for (const r of sampleRows) {
+      const raw = String(r[h] ?? '').trim();
+      if (!raw) continue;
+      nonEmpty++;
+      if (isNumericOrDurationCell(raw)) {
+        numericCount++;
+      } else if (isDateLikeCell(raw)) {
+        dateCount++;
+      } else {
+        textLenSum += raw.length;
+        if (raw.length <= 6 && /^(ACT|EST|OP|SEC|WOW)$/i.test(raw)) {
+          shortCodeCount++;
+        }
+      }
+    }
+
+    const avgTextLen = nonEmpty > 0 ? textLenSum / nonEmpty : 0;
+    const isDurationCol =
+      nonEmpty > 0 && numericCount / nonEmpty >= 0.6 && dateCount === 0;
+    const isTextDescCol =
+      nonEmpty > 0 &&
+      numericCount / nonEmpty < 0.4 &&
+      dateCount / nonEmpty < 0.5 &&
+      shortCodeCount < nonEmpty;
+
+    return { header: h, nonEmpty, isDurationCol, isTextDescCol, avgTextLen };
+  });
+
+  const descCandidate = stats
+    .filter((s) => s.isTextDescCol)
+    .sort((a, b) => b.avgTextLen - a.avgTextLen)[0];
+  const desc = descCandidate?.header || stats.find((s) => s.nonEmpty > 0)?.header || headers[0];
+
+  const durationCols = stats.filter((s) => s.isDurationCol && s.header !== desc);
+  const afe = durationCols[0]?.header || '';
+  const actual = durationCols[1]?.header || '';
+
+  return { desc, afe, actual };
 }
 
 export async function parseExcelWorkbook(file: File): Promise<{

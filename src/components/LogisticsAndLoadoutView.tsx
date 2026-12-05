@@ -32,6 +32,11 @@ import {
   normalizeExcelDate,
   parseExcelWorkbook,
 } from '../utils/excelImportUtils';
+import {
+  getAllCrewTransportOptions,
+  getAllVesselTypeOptions,
+  mergeUniqueTransportTypes,
+} from '../utils/transportTypes';
 import { CrewImportTab } from './CrewImportTab';
 import { EquipmentImportTab } from './EquipmentImportTab';
 import { EquipmentLoadoutView } from './EquipmentLoadoutView';
@@ -41,6 +46,7 @@ import { SpreadsheetPasteBox } from './SpreadsheetPasteBox';
 interface LogisticsAndLoadoutViewProps {
   state: CampaignState;
   horizon: LookaheadHorizon;
+  onUpdateCustomTransportTypes?: (types: string[]) => void;
   onUpdateWeather: (date: string, rating: WeatherRating) => void;
   onUpsertVesselPlacement: (placement: DailyVesselPlacement) => void;
   onDeleteVesselPlacement: (id: string) => void;
@@ -119,6 +125,7 @@ interface ParsedLogisticsRow {
 export const LogisticsAndLoadoutView: React.FC<LogisticsAndLoadoutViewProps> = ({
   state,
   horizon,
+  onUpdateCustomTransportTypes,
   onUpdateWeather,
   onUpsertVesselPlacement,
   onDeleteVesselPlacement,
@@ -140,6 +147,25 @@ export const LogisticsAndLoadoutView: React.FC<LogisticsAndLoadoutViewProps> = (
     'board-logistics' | 'crew-import' | 'equip-import' | 'callouts' | 'pob-marine'
   >('board-logistics');
   const [selectedDay, setSelectedDay] = useState(state.project.asOfDate);
+  const [newTransportInput, setNewTransportInput] = useState('');
+
+  const allTransportTypes = useMemo(
+    () =>
+      mergeUniqueTransportTypes([
+        ...getAllVesselTypeOptions(state),
+        ...getAllCrewTransportOptions(state),
+      ]),
+    [state]
+  );
+
+  const carrierDropdownOptions = useMemo(
+    () =>
+      mergeUniqueTransportTypes([
+        ...state.vessels.map((v) => v.name),
+        ...allTransportTypes,
+      ]),
+    [state.vessels, allTransportTypes]
+  );
 
   // Add transfer form
   const [trDirection, setTrDirection] = useState<'TO_RIG' | 'FROM_RIG'>('TO_RIG');
@@ -524,6 +550,93 @@ export const LogisticsAndLoadoutView: React.FC<LogisticsAndLoadoutViewProps> = (
             </div>
           )}
 
+          {/* Transportation Types Manager */}
+          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111926] p-3.5 space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="font-bold text-slate-900 dark:text-slate-100">
+                  Transportation &amp; Carrier Types
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Define custom transport modes or craft (e.g. AHTS, Chopper, Barge, LCT, Workboat) to populate logistics, crew change &amp; vessel dropdowns.
+                </p>
+              </div>
+              {onUpdateCustomTransportTypes && (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={newTransportInput}
+                    onChange={(e) => setNewTransportInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const trimmed = newTransportInput.trim();
+                        if (!trimmed) return;
+                        onUpdateCustomTransportTypes(
+                          mergeUniqueTransportTypes([
+                            ...(state.project.customTransportTypes || []),
+                            trimmed,
+                          ])
+                        );
+                        setNewTransportInput('');
+                      }
+                    }}
+                    placeholder="Add transport type (e.g. Barge, LCT)"
+                    className="rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2.5 py-1 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const trimmed = newTransportInput.trim();
+                      if (!trimmed) return;
+                      onUpdateCustomTransportTypes(
+                        mergeUniqueTransportTypes([
+                          ...(state.project.customTransportTypes || []),
+                          trimmed,
+                        ])
+                      );
+                      setNewTransportInput('');
+                    }}
+                    className="inline-flex items-center gap-1 rounded bg-amber-500 px-2.5 py-1 font-bold text-slate-950 hover:bg-amber-400 cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" /> Add Type
+                  </button>
+                </div>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {allTransportTypes.map((t) => {
+                const isCustom = (state.project.customTransportTypes || []).some(
+                  (c) => c.toLowerCase() === t.toLowerCase()
+                );
+                return (
+                  <span
+                    key={t}
+                    className="inline-flex items-center gap-1 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:text-slate-200"
+                  >
+                    {t}
+                    {isCustom && onUpdateCustomTransportTypes && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateCustomTransportTypes(
+                            (state.project.customTransportTypes || []).filter(
+                              (c) => c.toLowerCase() !== t.toLowerCase()
+                            )
+                          )
+                        }
+                        className="text-slate-400 hover:text-rose-500 cursor-pointer"
+                        title={`Remove ${t}`}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Date Picker Strip */}
           <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111926] p-3.5">
             <div className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
@@ -614,20 +727,38 @@ export const LogisticsAndLoadoutView: React.FC<LogisticsAndLoadoutViewProps> = (
                     <option value="TO_RIG">EQUIPMENT TO RIG</option>
                     <option value="FROM_RIG">EQUIPMENT FROM RIG</option>
                   </select>
-                  <input
-                    type="text"
-                    list="logistics-vessels-list"
-                    value={trVessel}
-                    onChange={(e) => setTrVessel(e.target.value)}
-                    placeholder="Vessel Name"
+                  <select
+                    value={carrierDropdownOptions.includes(trVessel) ? trVessel : '__custom__'}
+                    onChange={(e) => {
+                      if (e.target.value !== '__custom__') {
+                        setTrVessel(e.target.value);
+                      }
+                    }}
                     className="rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2 py-1.5"
-                  />
-                  <datalist id="logistics-vessels-list">
-                    {state.vessels.map((v) => (
-                      <option key={v.id} value={v.name} />
+                  >
+                    {carrierDropdownOptions.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
                     ))}
-                  </datalist>
+                    {!carrierDropdownOptions.includes(trVessel) && (
+                      <option value="__custom__">{trVessel || 'Custom Carrier'}</option>
+                    )}
+                  </select>
                 </div>
+                <input
+                  type="text"
+                  list="logistics-vessels-list"
+                  value={trVessel}
+                  onChange={(e) => setTrVessel(e.target.value)}
+                  placeholder="Or type specific vessel / flight / transport name"
+                  className="w-full rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2 py-1.5"
+                />
+                <datalist id="logistics-vessels-list">
+                  {carrierDropdownOptions.map((opt) => (
+                    <option key={opt} value={opt} />
+                  ))}
+                </datalist>
                 <input
                   type="text"
                   value={trContractor}
@@ -704,17 +835,26 @@ export const LogisticsAndLoadoutView: React.FC<LogisticsAndLoadoutViewProps> = (
 
               <div className="border-t border-slate-200 dark:border-slate-800 pt-2.5 space-y-2">
                 <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    list="logistics-vessels-list"
-                    value={vpVesselName}
+                  <select
+                    value={carrierDropdownOptions.includes(vpVesselName) ? vpVesselName : '__custom__'}
                     onChange={(e) => {
-                      setVpVesselName(e.target.value);
-                      setVpStatusText(`${e.target.value} @ ${state.rig.rigName.replace('Rig ', '')}`);
+                      if (e.target.value !== '__custom__') {
+                        const val = e.target.value;
+                        setVpVesselName(val);
+                        setVpStatusText(`${val} @ ${state.rig.rigName.replace('Rig ', '')}`);
+                      }
                     }}
-                    placeholder="Vessel Name"
                     className="rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2 py-1.5"
-                  />
+                  >
+                    {carrierDropdownOptions.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                    {!carrierDropdownOptions.includes(vpVesselName) && (
+                      <option value="__custom__">{vpVesselName || 'Custom Carrier'}</option>
+                    )}
+                  </select>
                   <select
                     value={vpTone}
                     onChange={(e) => setVpTone(e.target.value as DailyVesselPlacement['tone'])}
@@ -725,6 +865,17 @@ export const LogisticsAndLoadoutView: React.FC<LogisticsAndLoadoutViewProps> = (
                     <option value="green">Green (On Location)</option>
                   </select>
                 </div>
+                <input
+                  type="text"
+                  list="logistics-vessels-list"
+                  value={vpVesselName}
+                  onChange={(e) => {
+                    setVpVesselName(e.target.value);
+                    setVpStatusText(`${e.target.value} @ ${state.rig.rigName.replace('Rig ', '')}`);
+                  }}
+                  placeholder="Or type specific vessel / transport name"
+                  className="w-full rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2 py-1.5"
+                />
                 <div className="flex gap-2">
                   <input
                     type="text"
@@ -784,6 +935,7 @@ export const LogisticsAndLoadoutView: React.FC<LogisticsAndLoadoutViewProps> = (
         <PobMarineView
           state={state}
           horizon={horizon}
+          onUpdateCustomTransportTypes={onUpdateCustomTransportTypes}
           onAddPobMovement={onAddPobMovement}
           onDeletePobMovement={onDeletePobMovement}
           onAddVesselMovement={onAddVesselMovement}

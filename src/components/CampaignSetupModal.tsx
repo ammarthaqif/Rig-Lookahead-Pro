@@ -28,17 +28,22 @@ import {
   VesselType,
 } from '../types/operations';
 import { findMatchingColumn, parseExcelWorkbook } from '../utils/excelImportUtils';
+import { getAllVesselTypeOptions, mergeUniqueTransportTypes } from '../utils/transportTypes';
 import { SpreadsheetPasteBox } from './SpreadsheetPasteBox';
 
 type MasterImportScope = 'vessels' | 'contractors' | 'equipment';
 
 function normalizeVesselType(raw: unknown): VesselType {
-  const s = String(raw || '').toLowerCase();
-  if (s.includes('ahts') || s.includes('anchor')) return 'AHTS';
-  if (s.includes('fcb') || s.includes('crew') || s.includes('fast')) return 'FCB';
-  if (s.includes('floatel') || s.includes('accom')) return 'Floatel';
-  if (s.includes('supply boat')) return 'Supply Boat';
-  return 'PSV';
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return 'PSV';
+  const s = trimmed.toLowerCase();
+  if (s === 'ahts' || s.includes('anchor handling')) return 'AHTS';
+  if (s === 'fcb' || s.includes('fast crew')) return 'FCB';
+  if (s === 'floatel' || s.includes('accommodation')) return 'Floatel';
+  if (s === 'supply boat') return 'Supply Boat';
+  if (s === 'chopper' || s === 'helicopter') return 'Chopper';
+  if (s === 'psv' || s.includes('platform supply')) return 'PSV';
+  return trimmed;
 }
 
 function normalizeVesselStatus(raw: unknown): VesselStatus {
@@ -82,6 +87,13 @@ interface CampaignSetupModalProps {
   onSaveVessels: (vessels: Vessel[]) => void;
   onSaveContractors: (contractors: Contractor[]) => void;
   onSaveEquipment: (equipment: EquipmentItem[]) => void;
+  onSaveSetupAll?: (payload: {
+    rig: RigDetails;
+    project: ProjectDetails;
+    vessels: Vessel[];
+    contractors: Contractor[];
+    equipment: EquipmentItem[];
+  }) => void;
   onClearAllData: () => void;
   onPopulateSampleData: () => void;
   onImportStateJson: (state: CampaignState) => void;
@@ -99,6 +111,7 @@ export const CampaignSetupModal: React.FC<CampaignSetupModalProps> = ({
   onSaveVessels,
   onSaveContractors,
   onSaveEquipment,
+  onSaveSetupAll,
   onClearAllData,
   onPopulateSampleData,
   onImportStateJson,
@@ -108,10 +121,14 @@ export const CampaignSetupModal: React.FC<CampaignSetupModalProps> = ({
   const [confirmClear, setConfirmClear] = useState(false);
 
   const [rigForm, setRigForm] = useState<RigDetails>({ ...state.rig });
-  const [projForm, setProjForm] = useState<ProjectDetails>({ ...state.project });
+  const [projForm, setProjForm] = useState<ProjectDetails>({
+    ...state.project,
+    customTransportTypes: state.project.customTransportTypes || [],
+  });
   const [vesselsList, setVesselsList] = useState<Vessel[]>(state.vessels);
   const [contractorsList, setContractorsList] = useState<Contractor[]>(state.contractors);
   const [equipmentList, setEquipmentList] = useState<EquipmentItem[]>(state.equipment);
+  const [newTransportInput, setNewTransportInput] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
 
   // Master data Excel / Clipboard importer state
@@ -540,11 +557,49 @@ export const CampaignSetupModal: React.FC<CampaignSetupModalProps> = ({
   };
 
   const handleSaveAll = () => {
-    onSaveRigAndProject(rigForm, projForm);
-    onSaveVessels(vesselsList);
-    onSaveContractors(contractorsList);
-    onSaveEquipment(equipmentList);
+    if (onSaveSetupAll) {
+      onSaveSetupAll({
+        rig: rigForm,
+        project: projForm,
+        vessels: vesselsList,
+        contractors: contractorsList,
+        equipment: equipmentList,
+      });
+    } else {
+      onSaveRigAndProject(rigForm, projForm);
+      onSaveVessels(vesselsList);
+      onSaveContractors(contractorsList);
+      onSaveEquipment(equipmentList);
+    }
     onClose();
+  };
+
+  const vesselTypeOptions = getAllVesselTypeOptions({
+    project: projForm,
+    vessels: vesselsList,
+    pobMovements: state.pobMovements,
+  });
+
+  const handleAddTransportType = () => {
+    const trimmed = newTransportInput.trim();
+    if (!trimmed) return;
+    setProjForm((prev) => ({
+      ...prev,
+      customTransportTypes: mergeUniqueTransportTypes([
+        ...(prev.customTransportTypes || []),
+        trimmed,
+      ]),
+    }));
+    setNewTransportInput('');
+  };
+
+  const handleRemoveCustomTransportType = (typeName: string) => {
+    setProjForm((prev) => ({
+      ...prev,
+      customTransportTypes: (prev.customTransportTypes || []).filter(
+        (t) => t.toLowerCase() !== typeName.toLowerCase()
+      ),
+    }));
   };
 
   const handleExportJson = () => {
@@ -900,8 +955,69 @@ export const CampaignSetupModal: React.FC<CampaignSetupModalProps> = ({
 
               {renderMasterImportBox(
                 'vessels',
-                'Columns: Vessel Name | Type (AHTS/PSV/FCB/Supply Boat/Floatel) | Status | Home Base | Deck Capacity (MT) | Notes'
+                `Columns: Vessel Name | Type (${vesselTypeOptions.join('/')}) | Status | Home Base | Deck Capacity (MT) | Notes`
               )}
+
+              {/* Custom Transportation Types Editor */}
+              <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                      Transportation &amp; Craft Types (Available in All Dropdowns)
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Add custom vessel or aviation types (e.g. AHTS, Chopper, Barge, LCT, Workboat) to make them selectable across Setup &amp; Logistics dropdowns.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={newTransportInput}
+                      onChange={(e) => setNewTransportInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddTransportType();
+                        }
+                      }}
+                      placeholder="e.g. LCT, Barge, S-92 Chopper"
+                      className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddTransportType}
+                      className="inline-flex items-center gap-1 rounded bg-slate-900 dark:bg-amber-500 px-2.5 py-1 text-xs font-semibold text-white dark:text-slate-950 hover:opacity-90 cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" /> Add Type
+                    </button>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {vesselTypeOptions.map((t) => {
+                    const isCustom = (projForm.customTransportTypes || []).some(
+                      (c) => c.toLowerCase() === t.toLowerCase()
+                    );
+                    return (
+                      <span
+                        key={t}
+                        className="inline-flex items-center gap-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:text-slate-200"
+                      >
+                        {t}
+                        {isCustom && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveCustomTransportType(t)}
+                            className="text-slate-400 hover:text-rose-500 cursor-pointer"
+                            title={`Remove custom type ${t}`}
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
 
               <div className="space-y-2">
                 {vesselsList.map((v, idx) => (
@@ -929,11 +1045,11 @@ export const CampaignSetupModal: React.FC<CampaignSetupModalProps> = ({
                       }}
                       className="col-span-2 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1"
                     >
-                      <option value="AHTS">AHTS</option>
-                      <option value="PSV">PSV</option>
-                      <option value="FCB">FCB</option>
-                      <option value="Supply Boat">Supply Boat</option>
-                      <option value="Floatel">Floatel</option>
+                      {vesselTypeOptions.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
                     </select>
                     <select
                       value={v.status}

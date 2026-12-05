@@ -1,40 +1,59 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ClipboardPaste, Eraser, Table } from 'lucide-react';
 import { parseClipboardTable } from '../utils/excelImportUtils';
 
 interface SpreadsheetPasteBoxProps {
   title?: string;
   formatHint: string;
-  onParsed: (result: { headers: string[]; rows: Record<string, unknown>[] }) => void;
+  initialText?: string;
+  onParsed: (result: {
+    headers: string[];
+    rows: Record<string, unknown>[];
+    hasHeaderRow?: boolean;
+    columnSamples?: Record<string, string>;
+  }) => void;
 }
 
 export const SpreadsheetPasteBox: React.FC<SpreadsheetPasteBoxProps> = ({
   title = 'Paste Directly from Excel / Google Sheets Clipboard',
   formatHint,
+  initialText,
   onParsed,
 }) => {
-  const [rawText, setRawText] = useState('');
-  const [hasHeaderRow, setHasHeaderRow] = useState(true);
+  const [rawText, setRawText] = useState(initialText || '');
+  const [hasHeaderRow, setHasHeaderRow] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [parsedSummary, setParsedSummary] = useState<string | null>(null);
 
-  const runParse = (text: string, headerFlag: boolean) => {
+  const runParse = (text: string, headerMode: boolean | 'auto') => {
     setErrorMsg(null);
-    const trimmed = text.trim();
-    if (!trimmed) {
+    if (!text.trim()) {
       setErrorMsg('Clipboard box is empty. Copy cells from Excel and press Ctrl+V / Cmd+V.');
       setParsedSummary(null);
       return;
     }
-    const parsed = parseClipboardTable(trimmed, headerFlag);
+    const parsed = parseClipboardTable(text, headerMode);
+    setHasHeaderRow(parsed.hasHeaderRow);
     if (parsed.rows.length === 0) {
-      setErrorMsg('No data rows detected. Include at least one data row below the header (or uncheck header row).');
+      setErrorMsg('No data rows detected. Include at least one data row (or uncheck "First row contains column headers").');
       setParsedSummary(null);
       return;
     }
-    setParsedSummary(`Parsed ${parsed.rows.length} rows across ${parsed.headers.length} columns.`);
+    setParsedSummary(
+      `Parsed ${parsed.rows.length} data row(s) across ${parsed.headers.length} column(s) (${
+        parsed.hasHeaderRow ? 'Row 1 used as headers' : 'Row 1 preserved as data'
+      }).`
+    );
     onParsed(parsed);
   };
+
+  useEffect(() => {
+    if (initialText && initialText.trim()) {
+      setRawText(initialText);
+      runParse(initialText, 'auto');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialText]);
 
   const handleReadClipboard = async () => {
     setErrorMsg(null);
@@ -49,7 +68,7 @@ export const SpreadsheetPasteBox: React.FC<SpreadsheetPasteBoxProps> = ({
         return;
       }
       setRawText(clip);
-      runParse(clip, hasHeaderRow);
+      runParse(clip, 'auto');
     } catch {
       setErrorMsg('Clipboard permission blocked by browser. Click inside the box and press Ctrl+V / Cmd+V.');
     }
@@ -99,9 +118,11 @@ export const SpreadsheetPasteBox: React.FC<SpreadsheetPasteBoxProps> = ({
         value={rawText}
         onChange={(e) => setRawText(e.target.value)}
         onPaste={(e) => {
-          const pasted = e.clipboardData.getData('text');
+          const pasted = e.clipboardData.getData('text/plain') || e.clipboardData.getData('text');
           if (pasted) {
-            setTimeout(() => runParse(pasted, hasHeaderRow), 0);
+            e.preventDefault();
+            setRawText(pasted);
+            runParse(pasted, 'auto');
           }
         }}
         placeholder="Click here and press Ctrl+V (or Cmd+V) directly after copying cells from Excel or Google Sheets..."
@@ -119,7 +140,7 @@ export const SpreadsheetPasteBox: React.FC<SpreadsheetPasteBoxProps> = ({
               if (rawText.trim()) runParse(rawText, checked);
             }}
           />
-          First row contains column headers
+          First row contains column headers (uncheck to import Row 1 as an operation)
         </label>
 
         <button

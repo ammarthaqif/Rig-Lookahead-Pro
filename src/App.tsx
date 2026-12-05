@@ -99,8 +99,9 @@ import { ShareBoardModal } from './components/ShareBoardModal';
 import { SharedBoardViewer } from './components/SharedBoardViewer';
 import { SubscriptionModal } from './components/SubscriptionModal';
 import { AdminDashboardView } from './components/AdminDashboardView';
+import { UserGuideView } from './components/UserGuideView';
 
-type MainTab = 'board' | 'dsv' | 'logistics' | 'admin';
+type MainTab = 'board' | 'dsv' | 'logistics' | 'guide' | 'admin';
 
 function getShareCodeFromUrl(): string | null {
   if (typeof window === 'undefined') return null;
@@ -1087,17 +1088,54 @@ function DsvWorkspaceApp() {
     );
   };
 
+  const handleSaveCustomTransportTypes = (customTransportTypes: string[]) => {
+    void commitMutation(
+      {
+        ...state,
+        project: {
+          ...state.project,
+          customTransportTypes,
+        },
+      },
+      'TRANSPORT_TYPES_UPDATE',
+      `Updated transportation types (${customTransportTypes.length} custom)`
+    );
+  };
+
+  const handleSaveSetupAll = (payload: {
+    rig: RigDetails;
+    project: ProjectDetails;
+    vessels: Vessel[];
+    contractors: Contractor[];
+    equipment: EquipmentItem[];
+  }) => {
+    setHorizon(payload.project.defaultHorizon);
+    void commitMutation(
+      {
+        ...state,
+        rig: payload.rig,
+        project: payload.project,
+        vessels: payload.vessels,
+        contractors: payload.contractors,
+        equipment: payload.equipment,
+      },
+      'CONFIG_UPDATE',
+      `Updated Rig & Master configuration (${payload.rig.rigName})`
+    );
+  };
+
   const pendingCount = syncQueue.filter((q) => q.status === 'pending').length;
 
   const navItems: { id: MainTab; label: string }[] = [
     { id: 'board', label: 'Lookahead Board' },
     { id: 'dsv', label: 'DSV Input Sheet' },
     { id: 'logistics', label: 'Logistics & Imports' },
+    { id: 'guide', label: 'User Guide' },
     ...(isAdmin ? [{ id: 'admin' as MainTab, label: 'Admin Licensing' }] : []),
   ];
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-[#0B111A] dark:text-slate-100">
+    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-[#0B111A] dark:text-slate-100 print:min-h-0 print:block print:bg-white">
       {/* Top Navigation Bar */}
       <header className="no-print sticky top-0 z-30 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#0E1520]/95 backdrop-blur px-4 lg:px-6 h-14 flex items-center justify-between gap-4">
         <button
@@ -1371,7 +1409,7 @@ function DsvWorkspaceApp() {
       </div>
 
       {/* Main Workspace */}
-      <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 lg:px-6 py-5 print:p-0 print:max-w-none">
+      <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 lg:px-6 py-5 print:p-0 print:m-0 print:max-w-none print:flex-none">
         {activeTab === 'board' && (
           <LookaheadBoardView
             state={state}
@@ -1379,6 +1417,7 @@ function DsvWorkspaceApp() {
             hasActiveShare={Boolean(activeShareCode)}
             onShareClick={() => setShowShareModal(true)}
             onSaveBoardHeader={handleSaveBoardHeader}
+            onUpdateCustomTransportTypes={handleSaveCustomTransportTypes}
             onGoToDsvSheet={() => setActiveTab('dsv')}
             onPopulateSampleData={handlePopulateSampleData}
             onSelectOperationRow={(actId) => {
@@ -1411,6 +1450,7 @@ function DsvWorkspaceApp() {
           <LogisticsAndLoadoutView
             state={state}
             horizon={horizon}
+            onUpdateCustomTransportTypes={handleSaveCustomTransportTypes}
             onUpdateWeather={handleUpdateWeather}
             onUpsertVesselPlacement={handleUpsertVesselPlacement}
             onDeleteVesselPlacement={handleDeleteVesselPlacement}
@@ -1427,6 +1467,14 @@ function DsvWorkspaceApp() {
             onAddVesselMovement={handleAddVesselMovement}
             onUpdateVesselMovementStatus={handleUpdateVesselMovementStatus}
             onDeleteVesselMovement={handleDeleteVesselMovement}
+          />
+        )}
+
+        {activeTab === 'guide' && (
+          <UserGuideView
+            onNavigateTab={(tab) => setActiveTab(tab)}
+            onOpenSetup={() => setShowSetupModal(true)}
+            onOpenSubscription={() => setShowSubscriptionModal(true)}
           />
         )}
 
@@ -1488,6 +1536,7 @@ function DsvWorkspaceApp() {
           onSaveVessels={handleSaveVessels}
           onSaveContractors={handleSaveContractors}
           onSaveEquipment={handleSaveEquipment}
+          onSaveSetupAll={handleSaveSetupAll}
           onClearAllData={() => void handleClearAllData()}
           onPopulateSampleData={handlePopulateSampleData}
           onClearSyncLogs={() => void handleClearSyncLogsOnly()}

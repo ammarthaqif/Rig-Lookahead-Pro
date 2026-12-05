@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { FileSpreadsheet, ImagePlus, Link2, Pencil, Printer, SlidersHorizontal, Sparkles } from 'lucide-react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { FileDown, FileSpreadsheet, ImagePlus, Link2, Pencil, Printer, SlidersHorizontal, Sparkles } from 'lucide-react';
 import {
   CampaignState,
   CrewGroupTone,
@@ -10,12 +10,13 @@ import {
   RigDetails,
   WeatherRating,
 } from '../types/operations';
-import { computeLookaheadWindow } from '../engine/lookaheadEngine';
+import { computeLookaheadWindow, LookaheadDayView } from '../engine/lookaheadEngine';
 import {
   formatDashDate,
   formatLongDayColumnHeader,
   minutesToHHMM,
 } from '../utils/dateUtils';
+import { exportLookaheadToPdf, PdfPrintColorMode } from '../utils/lookaheadPdfExport';
 import { BoardCellEditModal, BoardEditModalMode } from './BoardCellEditModal';
 import { BoardHeaderEditModal } from './BoardHeaderEditModal';
 
@@ -26,6 +27,7 @@ interface LookaheadBoardViewProps {
   hasActiveShare?: boolean;
   onShareClick?: () => void;
   onSaveBoardHeader?: (rig: RigDetails, asOfDate: string) => void;
+  onUpdateCustomTransportTypes?: (types: string[]) => void;
   onGoToDsvSheet?: () => void;
   onPopulateSampleData?: () => void;
   onSelectOperationRow: (activityId: string) => void;
@@ -90,6 +92,230 @@ function crewGroupHeaderClass(tone: CrewGroupTone): string {
   }
 }
 
+const BASE_HOUR_HEIGHT = 18;
+const MAX_HOUR_HEIGHT = 160;
+const PRINT_SAFE_WIDTH_PX = 990;
+const PRINT_SAFE_HEIGHT_PX = 710;
+const BOARD_BASE_WIDTH_PX = 1260;
+
+interface FontTier {
+  fontSizePx: number;
+  lineHeightPx: number;
+  charWidthPx: number;
+}
+
+const SLICE_FONT_TIERS: FontTier[] = [
+  { fontSizePx: 9, lineHeightPx: 10.5, charWidthPx: 5.5 },
+  { fontSizePx: 8, lineHeightPx: 9.5, charWidthPx: 4.9 },
+  { fontSizePx: 7.5, lineHeightPx: 8.8, charWidthPx: 4.55 },
+  { fontSizePx: 7, lineHeightPx: 8.2, charWidthPx: 4.25 },
+  { fontSizePx: 6.5, lineHeightPx: 7.8, charWidthPx: 3.95 },
+];
+
+function estimateWrappedLines(text: string, charsPerLine: number): number {
+  const clean = text.trim();
+  if (!clean) return 1;
+  const safeWidth = Math.max(8, charsPerLine);
+  const words = clean.split(/\s+/);
+  let lines = 1;
+  let curLen = 0;
+
+  for (const word of words) {
+    if (word.length > safeWidth) {
+      if (curLen > 0) {
+        lines++;
+        curLen = 0;
+      }
+      const chunks = Math.ceil(word.length / safeWidth);
+      lines += chunks - 1;
+      curLen = word.length % safeWidth || safeWidth;
+      continue;
+    }
+    if (curLen === 0) {
+      curLen = word.length;
+    } else if (curLen + 1 + word.length <= safeWidth) {
+      curLen += 1 + word.length;
+    } else {
+      lines++;
+      curLen = word.length;
+    }
+  }
+  return Math.max(1, lines);
+}
+
+interface SliceTextLayout {
+  fontSizePx: number;
+  lineHeightPx: number;
+  estimatedTitleHeightPx: number;
+}
+
+interface PageGridGeometry {
+  hourHeights: number[];
+  hourOffsets: number[];
+  totalHeightPx: number;
+  minuteToY: (minute: number) => number;
+  sliceLayouts: Map<string, SliceTextLayout>;
+}
+
+function computePageGridGeometry(days: LookaheadDayView[]): PageGridGeometry {
+  const hourHeights = Array(24).fill(BASE_HOUR_HEIGHT);
+  const sliceLayouts = new Map<string, SliceTextLayout>();
+  const colWidthPx = BOARD_BASE_WIDTH_PX / Math.max(1, days.length);
+  // Subtract 32px hour gutter + 2px right offset + 10px horizontal padding/border
+  const usableTextWidthPx = Math.max(110, colWidthPx - 44);
+
+  for (const day of days) {
+    day.daySlices.forEach((slice, sIdx) => {
+      const sliceKey = `${day.date}::${slice.activityId}::${sIdx}`;
+      const startMin = Math.max(0, Math.min(1440, slice.startMinuteOnDay));
+      const endMin = Math.max(startMin + 1, Math.min(1440, slice.endMinuteOnDay));
+      const spanMin = endMin - startMin;
+      const naturalPx = (spanMin / 60) * BASE_HOUR_HEIGHT;
+
+      let chosen: FontTier = SLICE_FONT_TIERS[SLICE_FONT_TIERS.length - 1];
+      let chosenTitleH = 11;
+
+      for (const tier of SLICE_FONT_TIERS) {
+        const charsPerLine = Math.max(10, Math.floor(usableTextWidthPx / tier.charWidthPx));
+        const lines = estimateWrappedLines(slice.title, charsPerLine);
+        const neededTextH = lines * tier.lineHeightPx + 4;
+        chosen = tier;
+        chosenTitleH = lines * tier.lineHeightPx;
+        if (neededTextH <= naturalPx) {
+          break;
+        }
+      }
+
+      // If text is still taller than naturalPx even at smallest font, use legible 7.5px and expand hour row(s)
+      if (chosenTitleH + 4 > naturalPx) {
+        const readableTier = SLICE_FONT_TIERS[2]; // 7.5px — crisp on screen & PDF
+        const charsPerLine = Math.max(10, Math.floor(usableTextWidthPx / readableTier.charWidthPx));
+        const lines = estimateWrappedLines(slice.title, charsPerLine);
+        chosen = readableTier;
+        chosenTitleH = lines * readableTier.lineHeightPx;
+      }
+
+      sliceLayouts.set(sliceKey, {
+        fontSizePx: chosen.fontSizePx,
+        lineHeightPx: chosen.lineHeightPx,
+        estimatedTitleHeightPx: chosenTitleH,
+      });
+
+      const requiredSliceHeight = chosenTitleH + 8;
+      if (requiredSliceHeight > naturalPx) {
+        const scaleFactor = 60 / Math.max(15, spanMin);
+        const targetPerHour = Math.min(MAX_HOUR_HEIGHT, requiredSliceHeight * scaleFactor);
+        const firstHour = Math.min(23, Math.floor(startMin / 60));
+        const lastHour = Math.min(23, Math.floor((endMin - 1) / 60));
+        for (let h = firstHour; h <= lastHour; h++) {
+          if (targetPerHour > hourHeights[h]) {
+            hourHeights[h] = Math.ceil(targetPerHour);
+          }
+        }
+      }
+    });
+  }
+
+  const hourOffsets = [0];
+  for (let h = 0; h < 24; h++) {
+    hourOffsets.push(hourOffsets[h] + hourHeights[h]);
+  }
+  const totalHeightPx = hourOffsets[24];
+
+  const minuteToY = (minute: number): number => {
+    const m = Math.max(0, Math.min(1440, minute));
+    if (m >= 1440) return totalHeightPx;
+    const h = Math.min(23, Math.floor(m / 60));
+    const rem = m - h * 60;
+    return hourOffsets[h] + (rem / 60) * hourHeights[h];
+  };
+
+  return {
+    hourHeights,
+    hourOffsets,
+    totalHeightPx,
+    minuteToY,
+    sliceLayouts,
+  };
+}
+
+function estimatePagePrintHeightPx(
+  days: LookaheadDayView[],
+  gridGeom: PageGridGeometry,
+  state: CampaignState
+): number {
+  let maxToRigH = 38;
+  let maxFromRigH = 36;
+  let maxVesselsH = 22;
+  let maxCrewH = 66;
+
+  for (const day of days) {
+    const eqToRig = state.equipmentTransfers.filter(
+      (e) => e.date === day.date && e.direction === 'TO_RIG'
+    );
+    if (eqToRig.length > 0) {
+      let h = 4;
+      for (const item of eqToRig) {
+        if (item.isStandbyHighlight) {
+          h += estimateWrappedLines(item.packageDescription, 28) * 11 + 8;
+        } else {
+          h += 16 + estimateWrappedLines(item.packageDescription, 28) * 11 + 6;
+        }
+      }
+      maxToRigH = Math.max(maxToRigH, h);
+    }
+
+    const eqFromRig = state.equipmentTransfers.filter(
+      (e) => e.date === day.date && e.direction === 'FROM_RIG'
+    );
+    if (eqFromRig.length > 0) {
+      let h = 4;
+      for (const item of eqFromRig) {
+        h += 16 + estimateWrappedLines(item.packageDescription, 28) * 11 + 6;
+      }
+      maxFromRigH = Math.max(maxFromRigH, h);
+    }
+
+    const dayVessels = state.dailyVesselPlacements.filter((v) => v.date === day.date);
+    if (dayVessels.length > 0) {
+      maxVesselsH = Math.max(maxVesselsH, dayVessels.length * 17 + 4);
+    }
+
+    const dayCrews = state.pobMovements.filter((p) => p.date === day.date);
+    if (dayCrews.length > 0) {
+      const groups = new Map<string, PobMovement[]>();
+      for (const c of dayCrews) {
+        const list = groups.get(c.routeGroup) || [];
+        list.push(c);
+        groups.set(c.routeGroup, list);
+      }
+      let h = 4;
+      for (const [groupName, items] of groups.entries()) {
+        h += estimateWrappedLines(groupName, 26) * 11 + 5;
+        for (const item of items) {
+          h += estimateWrappedLines(item.roleDiscipline, 22) * 11 + 5;
+        }
+      }
+      maxCrewH = Math.max(maxCrewH, h);
+    }
+  }
+
+  // Header (~98) + Top Day Header (~22) + 24h Grid + EqToRig (18+max) + Weather (18+18)
+  // + EqFromRig (18+max) + Vessels (18+max) + Crewchange (18+max+24 POB summary) + Bottom Day Footer (20) + 18px safety margin
+  return (
+    98 +
+    22 +
+    gridGeom.totalHeightPx +
+    (18 + maxToRigH) +
+    36 +
+    (18 + maxFromRigH) +
+    (18 + maxVesselsH) +
+    (18 + maxCrewH + 24) +
+    20 +
+    18
+  );
+}
+
 export const LookaheadBoardView: React.FC<LookaheadBoardViewProps> = ({
   state,
   horizon,
@@ -97,6 +323,7 @@ export const LookaheadBoardView: React.FC<LookaheadBoardViewProps> = ({
   hasActiveShare = false,
   onShareClick,
   onSaveBoardHeader,
+  onUpdateCustomTransportTypes,
   onGoToDsvSheet,
   onPopulateSampleData,
   onSelectOperationRow,
@@ -111,6 +338,11 @@ export const LookaheadBoardView: React.FC<LookaheadBoardViewProps> = ({
     date: string;
   } | null>(null);
   const [headerEditSection, setHeaderEditSection] = useState<'logo' | 'details' | null>(null);
+  const [printColorMode, setPrintColorMode] = useState<PdfPrintColorMode>('bw');
+  const [pdfNotice, setPdfNotice] = useState<{ kind: 'success' | 'info' | 'error'; text: string } | null>(null);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const innerRefs = useRef<Record<number, HTMLDivElement | null>>({});
+  const [measuredDomHeights, setMeasuredDomHeights] = useState<Record<number, number>>({});
 
   const windowDays = useMemo(
     () => computeLookaheadWindow(state, horizon, 0),
@@ -131,16 +363,26 @@ export const LookaheadBoardView: React.FC<LookaheadBoardViewProps> = ({
     return chunks;
   }, [windowDays]);
 
+  const pageGeometries = useMemo(
+    () => pages.map((days) => computePageGridGeometry(days)),
+    [pages]
+  );
+
   const weatherMap = useMemo(
     () => new Map(state.dailyWeather.map((w) => [w.date, w.rating])),
     [state.dailyWeather]
   );
 
-  const visiblePages = useMemo(() => {
-    if (selectedPageIdx === 'ALL') return pages.map((days, idx) => ({ days, pageNum: idx + 1 }));
-    const safeIdx = Math.min(selectedPageIdx, pages.length - 1);
-    return [{ days: pages[safeIdx] || [], pageNum: safeIdx + 1 }];
-  }, [pages, selectedPageIdx]);
+  useLayoutEffect(() => {
+    const next: Record<number, number> = {};
+    pages.forEach((_, idx) => {
+      const el = innerRefs.current[idx];
+      if (el && el.offsetHeight > 0) {
+        next[idx] = el.scrollHeight;
+      }
+    });
+    setMeasuredDomHeights(next);
+  }, [pages, pageGeometries, selectedPageIdx, state]);
 
   const cycleWeather = (date: string) => {
     if (readOnly) return;
@@ -159,8 +401,67 @@ export const LookaheadBoardView: React.FC<LookaheadBoardViewProps> = ({
     return windowDays.find((d) => d.date === editTarget.date)?.pob;
   }, [editTarget, windowDays]);
 
+  const handleExportPdf = () => {
+    setPdfNotice(null);
+    setIsExportingPdf(true);
+    try {
+      const fileName = exportLookaheadToPdf(state, horizon, printColorMode);
+      setPdfNotice({
+        kind: 'success',
+        text: `Exported ${fileName} (${pages.length} A4 landscape ${pages.length === 1 ? 'page' : 'pages'}, ${printColorMode === 'bw' ? 'B&W Black-Toner' : 'Color'}, left-aligned).`,
+      });
+    } catch (err) {
+      setPdfNotice({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Unable to generate PDF file.',
+      });
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
+  const handleBrowserPrint = () => {
+    setPdfNotice(null);
+    let afterPrintFired = false;
+    const onAfterPrint = () => {
+      afterPrintFired = true;
+      window.removeEventListener('afterprint', onAfterPrint);
+    };
+    window.addEventListener('afterprint', onAfterPrint);
+
+    let isEmbedded = false;
+    try {
+      isEmbedded = window.self !== window.top;
+    } catch {
+      isEmbedded = true;
+    }
+
+    try {
+      window.print();
+    } catch {
+      window.removeEventListener('afterprint', onAfterPrint);
+      setPdfNotice({
+        kind: 'info',
+        text: 'Browser print dialog is blocked in this embedded frame. Use Export PDF to download a printable A4 landscape PDF.',
+      });
+      return;
+    }
+
+    if (isEmbedded) {
+      setTimeout(() => {
+        window.removeEventListener('afterprint', onAfterPrint);
+        if (!afterPrintFired) {
+          setPdfNotice({
+            kind: 'info',
+            text: 'If your browser blocked printing inside this preview frame, click Export PDF to download the ready-to-print A4 landscape file.',
+          });
+        }
+      }, 450);
+    }
+  };
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 print:space-y-0">
       {/* Screen-only Board Controls (Hidden in Print PDF) */}
       <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111926] px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -202,7 +503,7 @@ export const LookaheadBoardView: React.FC<LookaheadBoardViewProps> = ({
             <button
               type="button"
               onClick={onShareClick}
-              className={`inline-flex items-center gap-1.5 rounded border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 rounded border px-3 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
                 hasActiveShare
                   ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20'
                   : 'border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
@@ -212,16 +513,73 @@ export const LookaheadBoardView: React.FC<LookaheadBoardViewProps> = ({
               {hasActiveShare ? 'Live Share Active' : 'Share Live Link'}
             </button>
           )}
+          <div
+            className="inline-flex items-center rounded border border-slate-300 dark:border-slate-700 p-0.5 bg-slate-50 dark:bg-slate-900 text-[11px]"
+            title="Select B&W Toner for crisp black-on-white A4 laser printing, or Color"
+          >
+            <button
+              type="button"
+              onClick={() => setPrintColorMode('bw')}
+              className={`px-2 py-1 rounded-sm font-semibold cursor-pointer whitespace-nowrap ${
+                printColorMode === 'bw'
+                  ? 'bg-slate-900 text-white dark:bg-amber-500 dark:text-slate-950'
+                  : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              B&amp;W Toner
+            </button>
+            <button
+              type="button"
+              onClick={() => setPrintColorMode('color')}
+              className={`px-2 py-1 rounded-sm font-semibold cursor-pointer whitespace-nowrap ${
+                printColorMode === 'color'
+                  ? 'bg-slate-900 text-white dark:bg-amber-500 dark:text-slate-950'
+                  : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              Color
+            </button>
+          </div>
           <button
             type="button"
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 rounded bg-amber-500 px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400 cursor-pointer"
+            onClick={handleBrowserPrint}
+            className="inline-flex items-center gap-1.5 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer whitespace-nowrap shrink-0"
           >
             <Printer className="w-3.5 h-3.5" />
-            Print / Export PDF
+            Print
+          </button>
+          <button
+            type="button"
+            disabled={isExportingPdf}
+            onClick={handleExportPdf}
+            className="inline-flex items-center gap-1.5 rounded bg-amber-500 px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <FileDown className="w-3.5 h-3.5" />
+            {isExportingPdf ? 'Generating PDF...' : 'Export PDF'}
           </button>
         </div>
       </div>
+
+      {pdfNotice && (
+        <div
+          className={`no-print flex items-center justify-between gap-3 rounded-lg border px-4 py-2 text-xs ${
+            pdfNotice.kind === 'error'
+              ? 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300'
+              : pdfNotice.kind === 'success'
+                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                : 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300'
+          }`}
+        >
+          <span>{pdfNotice.text}</span>
+          <button
+            type="button"
+            onClick={() => setPdfNotice(null)}
+            className="font-semibold underline cursor-pointer shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Empty Campaign Quick-Start Banner (Screen-only) */}
       {!readOnly &&
@@ -262,20 +620,48 @@ export const LookaheadBoardView: React.FC<LookaheadBoardViewProps> = ({
           </div>
         )}
 
-      {/* Render Pages (In Print mode, always print ALL 7-day pages cleanly) */}
+      {/* Render Pages (In Print mode, always print ALL 7-day pages cleanly on 1 page each) */}
       {pages.map((days, idx) => {
         const pageNum = idx + 1;
         const isScreenVisible = selectedPageIdx === 'ALL' || selectedPageIdx === idx;
+        const gridGeom = pageGeometries[idx];
+        const analyticH = estimatePagePrintHeightPx(days, gridGeom, state);
+        const domMeasuredH = measuredDomHeights[idx];
+        // Subtract screen-only empty-band height padding (~138px) if measured on screen, and always stay conservative
+        const effectiveBoardH = domMeasuredH
+          ? Math.max(analyticH, domMeasuredH - 125)
+          : analyticH;
+        const printScale = Math.min(
+          PRINT_SAFE_WIDTH_PX / BOARD_BASE_WIDTH_PX,
+          PRINT_SAFE_HEIGHT_PX / Math.max(600, effectiveBoardH)
+        );
+        const scaledW = Math.floor(BOARD_BASE_WIDTH_PX * printScale);
+        const scaledH = Math.ceil(effectiveBoardH * printScale);
+
         return (
           <div
             key={pageNum}
-            className={`${isScreenVisible ? '' : 'hidden print:block'} bg-white text-slate-950 border border-slate-400 shadow-sm overflow-x-auto print:overflow-visible print:border-0 print:shadow-none ${
+            style={
+              {
+                '--print-scale': printScale.toFixed(4),
+                '--print-w': `${scaledW}px`,
+                '--print-h': `${Math.min(PRINT_SAFE_HEIGHT_PX, scaledH)}px`,
+              } as React.CSSProperties
+            }
+            className={`${isScreenVisible ? '' : 'hidden print:block'} ${
+              printColorMode === 'bw' ? 'print-bw' : ''
+            } lookahead-print-page bg-white text-slate-950 border border-slate-400 shadow-sm overflow-x-auto print:overflow-hidden print:border-0 print:shadow-none ${
               pageNum > 1 ? 'print-page-break' : ''
             }`}
           >
-          <div className="min-w-[1260px] print:min-w-0 w-full">
+          <div
+            ref={(el) => {
+              innerRefs.current[idx] = el;
+            }}
+            className="lookahead-print-inner min-w-[1260px] w-full"
+          >
             {/* Image 1 Top Stakeholder Header Block */}
-            <div className="px-4 py-2.5 border-b border-slate-400 bg-white">
+            <div className="px-4 py-2.5 print:py-1.5 border-b border-slate-400 bg-white">
               <div className="text-center">
                 <div className="font-display text-xl font-extrabold italic tracking-tight text-slate-950 uppercase leading-tight">
                   {horizon} DAYS LOOKAHEAD
@@ -497,11 +883,11 @@ export const LookaheadBoardView: React.FC<LookaheadBoardViewProps> = ({
                 return (
                   <div
                     key={day.date}
-                    className="border-r border-slate-400 last:border-r-0 flex flex-col text-[10px]"
+                    className="min-w-0 overflow-hidden border-r border-slate-400 last:border-r-0 flex flex-col text-[10px]"
                   >
                     {/* Top Day Column Header */}
                     <div
-                      className={`py-1 px-1 text-center font-bold border-b border-slate-400 ${
+                      className={`print-bw-band py-1 px-1 text-center font-bold border-b border-slate-400 truncate ${
                         day.isAsOfToday
                           ? 'bg-[#005A7A] text-amber-200'
                           : 'bg-[#007096] text-white'
@@ -510,12 +896,16 @@ export const LookaheadBoardView: React.FC<LookaheadBoardViewProps> = ({
                       {formatLongDayColumnHeader(day.date)}
                     </div>
 
-                    {/* Band 1: 24-Hour Grid (0:00 – 23:00) with Overlaid Operations */}
-                    <div className="relative border-b border-slate-400 bg-white">
+                    {/* Band 1: 24-Hour Grid (0:00 – 23:00) with Overlaid Operations & Dynamic Row Height */}
+                    <div
+                      className="relative overflow-hidden border-b border-slate-400 bg-white"
+                      style={{ height: `${gridGeom.totalHeightPx}px` }}
+                    >
                       {HOURS.map((hr) => (
                         <div
                           key={hr}
-                          className="h-[18px] border-b border-slate-200 flex items-center"
+                          style={{ height: `${gridGeom.hourHeights[hr]}px` }}
+                          className="border-b border-slate-200 flex items-center"
                         >
                           <span className="w-8 px-1 text-right font-mono text-[9px] text-slate-600 border-r border-slate-300 h-full flex items-center justify-end shrink-0 tabular-nums">
                             {hr}:00
@@ -524,17 +914,24 @@ export const LookaheadBoardView: React.FC<LookaheadBoardViewProps> = ({
                         </div>
                       ))}
 
-                      {/* Operation Blocks positioned precisely by startMinuteOnDay / endMinuteOnDay */}
+                      {/* Operation Blocks positioned precisely on dynamic hour offsets */}
                       {day.daySlices.map((slice, sIdx) => {
-                        const topPx = (slice.startMinuteOnDay / 60) * 18;
-                        const heightPx = Math.max(
-                          16,
-                          ((slice.endMinuteOnDay - slice.startMinuteOnDay) / 60) * 18
-                        );
-                        const isWeather = slice.rowKind === 'weather' || slice.status === 'Delayed/Contingency';
+                        const topPx = gridGeom.minuteToY(slice.startMinuteOnDay);
+                        const bottomPx = gridGeom.minuteToY(slice.endMinuteOnDay);
+                        const heightPx = Math.max(14, bottomPx - topPx);
+                        const layout = gridGeom.sliceLayouts.get(
+                          `${day.date}::${slice.activityId}::${sIdx}`
+                        ) || {
+                          fontSizePx: 9,
+                          lineHeightPx: 10.5,
+                          estimatedTitleHeightPx: 11,
+                        };
+                        const showTimeLine = heightPx - layout.estimatedTitleHeightPx >= 13;
+                        const isWeather =
+                          slice.rowKind === 'weather' || slice.status === 'Delayed/Contingency';
                         const isCompleted = slice.status === 'Completed';
                         const blockStyle = isWeather
-                          ? 'bg-[#1F4E78] text-white border-[#0F2C47]'
+                          ? 'print-bw-wx bg-[#1F4E78] text-white border-[#0F2C47]'
                           : isCompleted
                             ? 'bg-[#E2EFDA] text-slate-900 border-[#70AD47]'
                             : 'bg-[#D9E1F2] text-slate-950 border-[#4472C4]';
@@ -548,15 +945,21 @@ export const LookaheadBoardView: React.FC<LookaheadBoardViewProps> = ({
                             }}
                             style={{ top: `${topPx}px`, height: `${heightPx}px` }}
                             title={`${minutesToHHMM(slice.startMinuteOnDay)}–${minutesToHHMM(slice.endMinuteOnDay)} · ${slice.title}`}
-                            className={`absolute left-8 right-0.5 border px-1 py-0.5 text-left overflow-hidden flex flex-col justify-start leading-tight transition-opacity ${
+                            className={`print-left-align absolute left-8 right-0.5 min-w-0 max-w-[calc(100%-34px)] border px-1 py-0.5 text-left overflow-hidden flex flex-col justify-start transition-opacity ${
                               readOnly ? 'cursor-default' : 'hover:opacity-90 cursor-pointer'
                             } ${blockStyle}`}
                           >
-                            <span className="font-semibold text-[9px] line-clamp-2">
+                            <span
+                              style={{
+                                fontSize: `${layout.fontSizePx}px`,
+                                lineHeight: `${layout.lineHeightPx}px`,
+                              }}
+                              className="block w-full min-w-0 max-w-full font-semibold whitespace-normal break-words [overflow-wrap:anywhere]"
+                            >
                               {slice.title}
                             </span>
-                            {heightPx >= 32 && (
-                              <span className="font-mono text-[8px] opacity-80 tabular-nums">
+                            {showTimeLine && (
+                              <span className="block w-full truncate font-mono text-[7.5px] leading-tight opacity-80 tabular-nums mt-0.5">
                                 {minutesToHHMM(slice.startMinuteOnDay)}–{minutesToHHMM(slice.endMinuteOnDay)} ({slice.actEst})
                               </span>
                             )}
@@ -566,7 +969,7 @@ export const LookaheadBoardView: React.FC<LookaheadBoardViewProps> = ({
                     </div>
 
                     {/* Band 2: EQUIPMENT TO RIG */}
-                    <div className="bg-[#00829B] text-white font-bold text-center py-0.5 border-b border-slate-400 tracking-wide text-[9px]">
+                    <div className="print-bw-band bg-[#00829B] text-white font-bold text-center py-0.5 border-b border-slate-400 tracking-wide text-[9px]">
                       EQUIPMENT TO RIG
                     </div>
                     <div
@@ -584,7 +987,7 @@ export const LookaheadBoardView: React.FC<LookaheadBoardViewProps> = ({
                           ? undefined
                           : `Click to edit Equipment To Rig for ${formatLongDayColumnHeader(day.date)}`
                       }
-                      className={`group relative min-h-[78px] border-b border-slate-400 bg-white flex flex-col justify-between ${
+                      className={`group relative min-h-[78px] print:min-h-[36px] border-b border-slate-400 bg-white flex flex-col justify-between ${
                         readOnly
                           ? ''
                           : 'cursor-pointer hover:bg-sky-50/70 hover:ring-1 hover:ring-inset hover:ring-sky-500/70'
@@ -610,16 +1013,16 @@ export const LookaheadBoardView: React.FC<LookaheadBoardViewProps> = ({
                             item.isStandbyHighlight ? (
                               <div
                                 key={item.id}
-                                className="bg-[#00B0F0] text-slate-950 font-bold text-center py-1 px-1 text-[9px]"
+                                className="print-left-align bg-[#00B0F0] text-slate-950 font-bold text-left py-1 px-1.5 text-[9px] [overflow-wrap:anywhere]"
                               >
                                 {item.packageDescription}
                               </div>
                             ) : (
-                              <div key={item.id} className="text-center">
-                                <div className="bg-[#C6E0B4] text-slate-950 font-bold py-0.5 px-1 text-[9px]">
+                              <div key={item.id} className="text-left">
+                                <div className="print-bw-band print-left-align bg-[#C6E0B4] text-slate-950 font-bold py-0.5 px-1.5 text-[9px] [overflow-wrap:anywhere]">
                                   {item.vesselName}
                                 </div>
-                                <div className="px-1 py-0.5 text-[9px] text-slate-900 leading-tight">
+                                <div className="print-left-align px-1.5 py-0.5 text-[9px] text-slate-900 leading-tight [overflow-wrap:anywhere]">
                                   {item.packageDescription}
                                 </div>
                               </div>
@@ -630,7 +1033,7 @@ export const LookaheadBoardView: React.FC<LookaheadBoardViewProps> = ({
                     </div>
 
                     {/* Band 3: Weather */}
-                    <div className="bg-[#00829B] text-white font-bold text-center py-0.5 border-b border-slate-400 text-[9px]">
+                    <div className="print-bw-band bg-[#00829B] text-white font-bold text-center py-0.5 border-b border-slate-400 text-[9px]">
                       Weather
                     </div>
                     <button
@@ -638,7 +1041,7 @@ export const LookaheadBoardView: React.FC<LookaheadBoardViewProps> = ({
                       onClick={() => cycleWeather(day.date)}
                       disabled={readOnly}
                       title={readOnly ? undefined : 'Click to cycle weather forecast rating'}
-                      className={`py-0.5 px-1 text-center font-bold border-b border-slate-400 text-[9px] ${
+                      className={`print-left-align py-0.5 px-1.5 text-left font-bold border-b border-slate-400 text-[9px] ${
                         readOnly ? 'cursor-default' : 'cursor-pointer'
                       } ${weatherBgClass(weatherRating)}`}
                     >
@@ -646,7 +1049,7 @@ export const LookaheadBoardView: React.FC<LookaheadBoardViewProps> = ({
                     </button>
 
                     {/* Band 4: EQUIPMENT FROM RIG */}
-                    <div className="bg-[#00829B] text-white font-bold text-center py-0.5 border-b border-slate-400 tracking-wide text-[9px]">
+                    <div className="print-bw-band bg-[#00829B] text-white font-bold text-center py-0.5 border-b border-slate-400 tracking-wide text-[9px]">
                       EQUIPMENT FROM RIG
                     </div>
                     <div
@@ -664,7 +1067,7 @@ export const LookaheadBoardView: React.FC<LookaheadBoardViewProps> = ({
                           ? undefined
                           : `Click to edit Equipment From Rig for ${formatLongDayColumnHeader(day.date)}`
                       }
-                      className={`group relative min-h-[74px] border-b border-slate-400 bg-white flex flex-col ${
+                      className={`group relative min-h-[74px] print:min-h-[34px] border-b border-slate-400 bg-white flex flex-col ${
                         readOnly
                           ? ''
                           : 'cursor-pointer hover:bg-sky-50/70 hover:ring-1 hover:ring-inset hover:ring-sky-500/70'
@@ -686,9 +1089,9 @@ export const LookaheadBoardView: React.FC<LookaheadBoardViewProps> = ({
                         </div>
                       ) : (
                         eqFromRig.map((item) => (
-                          <div key={item.id} className="text-center border-b border-slate-200 last:border-b-0">
+                          <div key={item.id} className="text-left border-b border-slate-200 last:border-b-0">
                             <div
-                              className={`font-bold py-0.5 px-1 text-[9px] ${
+                              className={`print-bw-band print-left-align font-bold py-0.5 px-1.5 text-[9px] [overflow-wrap:anywhere] ${
                                 item.bannerTone === 'blue'
                                   ? 'bg-[#00B0F0] text-slate-950'
                                   : 'bg-[#C6E0B4] text-slate-950'
@@ -696,7 +1099,7 @@ export const LookaheadBoardView: React.FC<LookaheadBoardViewProps> = ({
                             >
                               {item.vesselName}
                             </div>
-                            <div className="px-1 py-0.5 text-[9px] text-slate-900 leading-tight">
+                            <div className="print-left-align px-1.5 py-0.5 text-[9px] text-slate-900 leading-tight [overflow-wrap:anywhere]">
                               {item.packageDescription}
                             </div>
                           </div>
@@ -705,7 +1108,7 @@ export const LookaheadBoardView: React.FC<LookaheadBoardViewProps> = ({
                     </div>
 
                     {/* Band 5: VESSELS */}
-                    <div className="bg-[#00829B] text-white font-bold text-center py-0.5 border-b border-slate-400 tracking-wide text-[9px]">
+                    <div className="print-bw-band bg-[#00829B] text-white font-bold text-center py-0.5 border-b border-slate-400 tracking-wide text-[9px]">
                       VESSELS
                     </div>
                     <div
@@ -740,7 +1143,7 @@ export const LookaheadBoardView: React.FC<LookaheadBoardViewProps> = ({
                         dayVessels.map((vp) => (
                           <div
                             key={vp.id}
-                            className={`py-0.5 px-1 text-center font-medium text-[9px] truncate ${vesselPlacementClass(
+                            className={`print-left-align py-0.5 px-1.5 text-left font-medium text-[9px] whitespace-normal [overflow-wrap:anywhere] ${vesselPlacementClass(
                               vp.tone
                             )}`}
                           >
@@ -751,7 +1154,7 @@ export const LookaheadBoardView: React.FC<LookaheadBoardViewProps> = ({
                     </div>
 
                     {/* Band 6: CREWCHANGE (ON | CREWCHANGE | OFF) */}
-                    <div className="bg-[#00829B] text-white font-bold grid grid-cols-[24px_1fr_24px] items-center text-center py-0.5 border-b border-slate-400 text-[9px]">
+                    <div className="print-bw-band bg-[#00829B] text-white font-bold grid grid-cols-[24px_1fr_24px] items-center text-center py-0.5 border-b border-slate-400 text-[9px]">
                       <span>ON</span>
                       <span>CREWCHANGE</span>
                       <span>OFF</span>
@@ -772,7 +1175,7 @@ export const LookaheadBoardView: React.FC<LookaheadBoardViewProps> = ({
                           ? undefined
                           : `Click to edit Crewchange & POB for ${formatLongDayColumnHeader(day.date)}`
                       }
-                      className={`group relative flex-1 min-h-[165px] bg-white flex flex-col justify-between ${
+                      className={`group relative flex-1 min-h-[165px] print:min-h-[82px] bg-white flex flex-col justify-between ${
                         readOnly
                           ? ''
                           : 'cursor-pointer hover:bg-sky-50/50 hover:ring-1 hover:ring-inset hover:ring-sky-500/70'
@@ -795,7 +1198,7 @@ export const LookaheadBoardView: React.FC<LookaheadBoardViewProps> = ({
                         {crewGroups.map(([groupName, items]) => (
                           <div key={groupName}>
                             <div
-                              className={`py-0.5 px-1 text-center font-bold text-[9px] ${crewGroupHeaderClass(
+                              className={`print-bw-band print-left-align py-0.5 px-1.5 text-left font-bold text-[9px] [overflow-wrap:anywhere] ${crewGroupHeaderClass(
                                 items[0]?.groupTone || 'green'
                               )}`}
                             >
@@ -809,7 +1212,7 @@ export const LookaheadBoardView: React.FC<LookaheadBoardViewProps> = ({
                                 <span className="font-mono text-center border-r border-slate-200 py-0.5 font-semibold text-slate-900 tabular-nums">
                                   {item.mobCount > 0 ? item.mobCount : ''}
                                 </span>
-                                <span className="px-1 py-0.5 text-center text-slate-900 leading-tight truncate">
+                                <span className="print-left-align px-1.5 py-0.5 text-left text-slate-900 leading-tight whitespace-normal [overflow-wrap:anywhere]">
                                   {item.roleDiscipline}
                                 </span>
                                 <span className="font-mono text-center border-l border-slate-200 py-0.5 font-semibold text-slate-900 tabular-nums">
@@ -822,7 +1225,7 @@ export const LookaheadBoardView: React.FC<LookaheadBoardViewProps> = ({
                       </div>
 
                       {/* Bottom ON / OFF / POB Summary Row */}
-                      <div className="border-t border-slate-400 bg-slate-50 grid grid-cols-[24px_1fr_24px] items-center text-[9px] font-bold">
+                      <div className="print-bw-band border-t border-slate-400 bg-slate-50 grid grid-cols-[24px_1fr_24px] items-center text-[9px] font-bold">
                         <span className="font-mono text-center py-1 border-r border-slate-300 tabular-nums">
                           {day.pob?.totalMob ?? 0}
                         </span>
@@ -845,7 +1248,7 @@ export const LookaheadBoardView: React.FC<LookaheadBoardViewProps> = ({
                     </div>
 
                     {/* Bottom Day Footer */}
-                    <div className="bg-[#007096] text-white font-bold text-center py-0.5 border-t border-slate-400 text-[9px]">
+                    <div className="print-bw-band bg-[#007096] text-white font-bold text-center py-0.5 border-t border-slate-400 text-[9px]">
                       {formatLongDayColumnHeader(day.date)}
                     </div>
                   </div>
@@ -864,6 +1267,7 @@ export const LookaheadBoardView: React.FC<LookaheadBoardViewProps> = ({
           date={editTarget.date}
           state={state}
           dayPob={activeEditDayPob}
+          onUpdateCustomTransportTypes={onUpdateCustomTransportTypes}
           onClose={() => setEditTarget(null)}
           onSaveEquipmentDay={(date, direction, items) => {
             onReplaceEquipmentDay?.(date, direction, items);

@@ -19,11 +19,17 @@ import {
 } from '../types/operations';
 import { computeDailyPobLedger } from '../engine/lookaheadEngine';
 import { formatShortDate, getDateRangeISO } from '../utils/dateUtils';
+import {
+  getAllCrewTransportOptions,
+  inferCrewRouteGroupAndTone,
+  mergeUniqueTransportTypes,
+} from '../utils/transportTypes';
 import { StatusTag, vesselStatusTone, whereaboutsTone } from './StatusBadge';
 
 interface PobMarineViewProps {
   state: CampaignState;
   horizon: LookaheadHorizon;
+  onUpdateCustomTransportTypes?: (types: string[]) => void;
   onAddPobMovement: (entry: Omit<PobMovement, 'id'>) => void;
   onDeletePobMovement: (id: string) => void;
   onAddVesselMovement: (entry: Omit<VesselMovement, 'id'>) => void;
@@ -39,6 +45,7 @@ interface PobMarineViewProps {
 export const PobMarineView: React.FC<PobMarineViewProps> = ({
   state,
   horizon,
+  onUpdateCustomTransportTypes,
   onAddPobMovement,
   onDeletePobMovement,
   onAddVesselMovement,
@@ -57,8 +64,14 @@ export const PobMarineView: React.FC<PobMarineViewProps> = ({
   const [pobMob, setPobMob] = useState(4);
   const [pobDemob, setPobDemob] = useState(4);
   const [pobMode, setPobMode] = useState<TransportMode>('Chopper');
+  const [newTransportInput, setNewTransportInput] = useState('');
   const [pobRef, setPobRef] = useState('HELI-FLT');
   const [pobNotes, setPobNotes] = useState('');
+
+  const transportOptions = useMemo(
+    () => getAllCrewTransportOptions(state),
+    [state]
+  );
 
   // Vessel Movement modal state
   const [showAddVesselMov, setShowAddVesselMov] = useState(false);
@@ -282,6 +295,7 @@ export const PobMarineView: React.FC<PobMarineViewProps> = ({
                     <th className="py-2.5 px-3 text-right">Open POB</th>
                     <th className="py-2.5 px-3 text-right">Chopper IN/OUT</th>
                     <th className="py-2.5 px-3 text-right">FCB IN/OUT</th>
+                    <th className="py-2.5 px-3 text-right">Other/Vessel IN/OUT</th>
                     <th className="py-2.5 px-3 text-right">Closing POB</th>
                     <th className="py-2.5 px-3">Capacity Status</th>
                     <th className="py-2.5 px-3">Crew Movements by Contractor & Mode</th>
@@ -316,6 +330,11 @@ export const PobMarineView: React.FC<PobMarineViewProps> = ({
                           <span className="text-emerald-600 dark:text-emerald-400">+{row.fcbMob}</span>
                           {' / '}
                           <span className="text-amber-600 dark:text-amber-400">-{row.fcbDemob}</span>
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums align-top">
+                          <span className="text-emerald-600 dark:text-emerald-400">+{row.otherMob}</span>
+                          {' / '}
+                          <span className="text-amber-600 dark:text-amber-400">-{row.otherDemob}</span>
                         </td>
                         <td className="py-2.5 px-3 text-right font-mono font-bold tabular-nums text-slate-900 dark:text-slate-100 align-top">
                           {row.closingPob} / {row.capacity}
@@ -598,6 +617,7 @@ export const PobMarineView: React.FC<PobMarineViewProps> = ({
           <form
             onSubmit={(e) => {
               e.preventDefault();
+              const inferred = inferCrewRouteGroupAndTone(pobMode);
               onAddPobMovement({
                 date: pobDate,
                 contractorId: pobContractorId,
@@ -605,14 +625,8 @@ export const PobMarineView: React.FC<PobMarineViewProps> = ({
                 mobCount: Math.max(0, pobMob),
                 demobCount: Math.max(0, pobDemob),
                 transportMode: pobMode,
-                routeGroup:
-                  pobMode === 'Chopper'
-                    ? 'Chopper via Harbor Helibase'
-                    : pobMode === 'FCB'
-                      ? 'FCB via Terminal-A'
-                      : 'Vessel Transfer',
-                groupTone:
-                  pobMode === 'Chopper' ? 'blue' : pobMode === 'FCB' ? 'green' : 'cyan',
+                routeGroup: inferred.routeGroup,
+                groupTone: inferred.groupTone,
                 flightOrVesselRef: pobRef.trim() || 'Scheduled Manifest',
                 notes: pobNotes,
               });
@@ -641,10 +655,41 @@ export const PobMarineView: React.FC<PobMarineViewProps> = ({
                   onChange={(e) => setPobMode(e.target.value as TransportMode)}
                   className="mt-1 w-full rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2"
                 >
-                  <option value="Chopper">Chopper (Helicopter)</option>
-                  <option value="FCB">FCB (Fast Crew Boat)</option>
-                  <option value="Vessel/Other">Vessel / Other</option>
+                  {transportOptions.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
                 </select>
+                {onUpdateCustomTransportTypes && (
+                  <div className="mt-1.5 flex gap-1">
+                    <input
+                      type="text"
+                      value={newTransportInput}
+                      onChange={(e) => setNewTransportInput(e.target.value)}
+                      placeholder="+ New type (e.g. AHTS, LCT)"
+                      className="flex-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-[11px]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const trimmed = newTransportInput.trim();
+                        if (!trimmed) return;
+                        onUpdateCustomTransportTypes(
+                          mergeUniqueTransportTypes([
+                            ...(state.project.customTransportTypes || []),
+                            trimmed,
+                          ])
+                        );
+                        setPobMode(trimmed);
+                        setNewTransportInput('');
+                      }}
+                      className="rounded border border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800 px-2 py-1 text-[11px] font-semibold hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                    >
+                      Add
+                    </button>
+                  </div>
+                )}
               </div>
               <div className="col-span-2">
                 <label className="block font-medium text-slate-700 dark:text-slate-300">Contractor / Company</label>

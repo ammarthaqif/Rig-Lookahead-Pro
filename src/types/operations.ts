@@ -24,7 +24,7 @@ export type WeatherRating =
   | 'Marginal-Bad'
   | 'Bad';
 
-export type VesselType = 'AHTS' | 'PSV' | 'FCB' | 'Supply Boat' | 'Floatel';
+export type VesselType = string;
 
 export type VesselStatus =
   | 'On Location'
@@ -57,7 +57,7 @@ export type LoadoutReadinessStatus =
   | 'Loaded on Vessel'
   | 'Received on Rig';
 
-export type TransportMode = 'Chopper' | 'FCB' | 'Vessel/Other';
+export type TransportMode = string;
 
 export type CrewGroupTone = 'green' | 'blue' | 'red' | 'cyan';
 
@@ -98,6 +98,7 @@ export interface ProjectDetails {
   asOfDate: string;          // YYYY-MM-DD
   autoAdvanceMidnight: boolean;
   lastAutoAdvanceCheckDate: string; // YYYY-MM-DD
+  customTransportTypes?: string[];
 }
 
 export interface Vessel {

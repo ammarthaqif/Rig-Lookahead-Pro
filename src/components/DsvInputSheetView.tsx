@@ -133,6 +133,7 @@ export const DsvInputSheetView: React.FC<DsvInputSheetViewProps> = ({
   const [splittingRow, setSplittingRow] = useState<DrillingActivity | null>(null);
   const [splitHours, setSplitHours] = useState<number>(2);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [clipboardImportSeed, setClipboardImportSeed] = useState<string | undefined>(undefined);
 
   const sortedActivities = useMemo(
     () => [...state.activities].sort((a, b) => a.orderIndex - b.orderIndex),
@@ -235,8 +236,25 @@ export const DsvInputSheetView: React.FC<DsvInputSheetViewProps> = ({
   // Running cumulative hours per row
   let runningMinutes = 0;
 
+  const handleDirectClipboardPaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
+    if (!onImportActivities || showImportModal || splittingRow) return;
+    const pasted = e.clipboardData.getData('text/plain') || e.clipboardData.getData('text');
+    if (!pasted) return;
+    const hasTabs = pasted.includes('\t');
+    const nonEmptyLines = pasted
+      .replace(/^[\r\n]+|[\r\n]+$/g, '')
+      .split(/\r?\n/)
+      .filter((line) => line.trim() !== '').length;
+    if (hasTabs || nonEmptyLines > 1) {
+      e.preventDefault();
+      e.stopPropagation();
+      setClipboardImportSeed(pasted);
+      setShowImportModal(true);
+    }
+  };
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" onPasteCapture={handleDirectClipboardPaste}>
       {/* Top DSV Input Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111926] px-4 py-3">
         <div>
@@ -244,7 +262,7 @@ export const DsvInputSheetView: React.FC<DsvInputSheetViewProps> = ({
             DSV Operations Sequence & Time Log Input ({state.rig.wellId} · {state.rig.rigName})
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Edits to Actual/EST hours automatically recalculate all downstream Start Times and update the Lookahead Board&apos;s 24-hour calendar.
+            Edits to Actual/EST hours automatically recalculate all downstream Start Times. Tip: Paste copied Excel rows (Ctrl+V / Cmd+V) directly anywhere on this sheet to map Operation Description &amp; AFE Time columns.
           </p>
         </div>
 
@@ -758,9 +776,13 @@ export const DsvInputSheetView: React.FC<DsvInputSheetViewProps> = ({
           state={state}
           isPaidUser={isPaidUser}
           freeRowLimit={freeRowLimit}
+          initialClipboardText={clipboardImportSeed}
           onOpenSubscriptionModal={onOpenSubscriptionModal}
           onImportActivities={(activities, mode) => onImportActivities(activities, mode)}
-          onClose={() => setShowImportModal(false)}
+          onClose={() => {
+            setShowImportModal(false);
+            setClipboardImportSeed(undefined);
+          }}
         />
       )}
     </div>

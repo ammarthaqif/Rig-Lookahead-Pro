@@ -21,6 +21,11 @@ import {
   parseExcelWorkbook,
 } from '../utils/excelImportUtils';
 import { addDaysISO, formatShortDate } from '../utils/dateUtils';
+import {
+  getAllCrewTransportOptions,
+  inferCrewRouteGroupAndTone,
+  mergeUniqueTransportTypes,
+} from '../utils/transportTypes';
 import { SpreadsheetPasteBox } from './SpreadsheetPasteBox';
 
 interface CrewImportTabProps {
@@ -43,19 +48,33 @@ interface ParsedCrewDraft {
 }
 
 function inferGroupTone(routeGroup: string, mode: TransportMode): CrewGroupTone {
-  const low = routeGroup.toLowerCase();
-  if (low.includes('final') || low.includes('demob')) return 'red';
-  if (low.includes('aurora') || low.includes('floatel') || low.includes('ahts')) return 'cyan';
-  if (mode === 'Chopper' || low.includes('chopper') || low.includes('harbor')) return 'blue';
-  return 'green';
+  return inferCrewRouteGroupAndTone(mode, routeGroup).groupTone;
 }
 
-function inferTransportMode(rawMode: string, routeGroup: string): TransportMode {
-  const combined = `${rawMode} ${routeGroup}`.toLowerCase();
-  if (combined.includes('chop') || combined.includes('heli')) {
-    return 'Chopper';
+function inferTransportMode(
+  rawMode: string,
+  routeGroup: string,
+  knownModes: string[]
+): TransportMode {
+  const trimmedRaw = rawMode.trim();
+  if (trimmedRaw) {
+    const matchedKnown = knownModes.find(
+      (k) => k.toLowerCase() === trimmedRaw.toLowerCase()
+    );
+    if (matchedKnown) return matchedKnown;
+    const low = trimmedRaw.toLowerCase();
+    if (low.includes('chop') || low.includes('heli')) return 'Chopper';
+    if (low === 'fcb' || low.includes('crew boat')) return 'FCB';
+    return trimmedRaw;
   }
-  if (combined.includes('fcb') || combined.includes('terminal-a') || combined.includes('crew boat')) {
+
+  const lowRoute = routeGroup.toLowerCase();
+  const routeMatched = knownModes.find((k) =>
+    lowRoute.includes(k.toLowerCase())
+  );
+  if (routeMatched) return routeMatched;
+  if (lowRoute.includes('chop') || lowRoute.includes('heli')) return 'Chopper';
+  if (lowRoute.includes('fcb') || lowRoute.includes('terminal-a') || lowRoute.includes('crew boat')) {
     return 'FCB';
   }
   return 'Vessel/Other';
@@ -101,19 +120,15 @@ export const CrewImportTab: React.FC<CrewImportTabProps> = ({
       ref: string;
     }
   ) => {
+    const knownModes = getAllCrewTransportOptions(state);
     const mapped: ParsedCrewDraft[] = rows
       .map((r, idx) => {
         const date = normalizeExcelDate(mapping.date ? r[mapping.date] : '', state.project.asOfDate);
         const rawMode = mapping.mode ? String(r[mapping.mode] ?? '').trim() : '';
         const routeGroupRaw = mapping.route ? String(r[mapping.route] ?? '').trim() : '';
-        const transportMode = inferTransportMode(rawMode, routeGroupRaw);
+        const transportMode = inferTransportMode(rawMode, routeGroupRaw, knownModes);
         const routeGroup =
-          routeGroupRaw ||
-          (transportMode === 'Chopper'
-            ? 'Chopper via Harbor Helibase'
-            : transportMode === 'FCB'
-              ? 'FCB via Terminal-A'
-              : 'Vessel Transfer');
+          routeGroupRaw || inferCrewRouteGroupAndTone(transportMode).routeGroup;
         const company = mapping.company ? String(r[mapping.company] ?? '').trim() : '';
         const role = mapping.role ? String(r[mapping.role] ?? '').trim() : '';
         const roleDiscipline =
@@ -293,6 +308,10 @@ export const CrewImportTab: React.FC<CrewImportTabProps> = ({
   };
 
   const currentHeaders = selectedSheet ? rawSheets[selectedSheet]?.headers || [] : [];
+  const transportModeOptions = mergeUniqueTransportTypes([
+    ...getAllCrewTransportOptions(state),
+    ...drafts.map((d) => d.transportMode),
+  ]);
 
   return (
     <div className="space-y-5">
@@ -553,9 +572,11 @@ export const CrewImportTab: React.FC<CrewImportTabProps> = ({
                         }}
                         className="rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-1.5 py-1"
                       >
-                        <option value="FCB">FCB</option>
-                        <option value="Chopper">Chopper</option>
-                        <option value="Vessel/Other">Vessel/Other</option>
+                        {transportModeOptions.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
                       </select>
                     </td>
                     <td className="py-2 px-3">
